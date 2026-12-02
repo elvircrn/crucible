@@ -145,7 +145,7 @@ def submit():
         {**config, "id": f"{config['id']}-{time.strftime('%Y%m%d-%H%M%S')}"}
     )
     config.setdefault("node_hardware", {})
-    config["concurrent_campaigns"] = 0
+    config["concurrent_campaigns"] = []
     image = config["runner_image"]
     namespace = config["namespace"]
     principal = os.environ.get("CRUCIBLE_RUN_NAME", "crucible")
