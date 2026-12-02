@@ -1,0 +1,46 @@
+edition = 2
+
+[repo]
+path = "."
+
+[workspace]
+dir = "workspace"
+setup_cmd = "mkdir -p workspace && git -C workspace init -q && git -C workspace -c user.email=c@l -c user.name=c -c commit.gpgsign=false commit -q --allow-empty -m baseline"
+
+[[workspace.inject]]
+src = "benchlib.py"
+dst = "benchlib.py"
+
+[[workspace.inject]]
+src = "build.py"
+dst = "build.py"
+
+[[workspace.inject]]
+src = "materialize.py"
+dst = "materialize.py"
+
+[[workspace.inject]]
+src = "bench.py"
+dst = "bench.py"
+
+[[workspace.inject]]
+src = "report.py"
+dst = "report.py"
+
+[[workspace.inject]]
+src = "Dockerfile"
+dst = "build/Dockerfile"
+
+[[workspace.inject]]
+src = "gitignore"
+dst = ".gitignore"
+
+[agent]
+backend = "command"
+agent_cmd = "true"
+goal = "compare a vllm kernel modification against the stock release image on one gpu"
+
+[workflow]
+type = "playbook"
+file = "workflow.star"
+env = ["MCP_IMAGE_REPO", "KUBERNETES_SERVICE_HOST", "KUBERNETES_SERVICE_PORT"]
