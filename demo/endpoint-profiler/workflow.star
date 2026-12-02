@@ -37,6 +37,18 @@ params = {
         "max": 100,
         "doc": "unmeasured requests before the timed run",
     },
+    "chat": {
+        "type": "bool",
+        "default": True,
+        "doc": "use /v1/chat/completions rather than /v1/completions",
+    },
+    "request_timeout_seconds": {
+        "type": "int",
+        "default": 300,
+        "min": 30,
+        "max": 1800,
+        "doc": "per-request timeout; a loaded large model can take minutes to answer even a short completion",
+    },
     "profile": {
         "type": "bool",
         "default": True,

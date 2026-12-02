@@ -38,17 +38,20 @@ def discover_model(base_url, preferred):
     raise SystemExit("the endpoint served no model id")
 
 
-def one_request(base_url, model, prompt, max_tokens):
-    started = time.monotonic()
-    reply = http(
-        f"{base_url.rstrip('/')}/v1/completions",
-        {
+def one_request(base_url, model, prompt, max_tokens, chat, timeout):
+    if chat:
+        path = "/v1/chat/completions"
+        body = {
             "model": model,
-            "prompt": prompt,
+            "messages": [{"role": "user", "content": prompt}],
             "max_tokens": max_tokens,
             "temperature": 0,
-        },
-    )
+        }
+    else:
+        path = "/v1/completions"
+        body = {"model": model, "prompt": prompt, "max_tokens": max_tokens, "temperature": 0}
+    started = time.monotonic()
+    reply = http(f"{base_url.rstrip('/')}{path}", body, timeout=timeout)
     elapsed = time.monotonic() - started
     usage = reply.get("usage") or {}
     tokens = usage.get("completion_tokens")
@@ -70,6 +73,8 @@ def bench(params, doc):
     total = int(params.get("requests", 32))
     width = max(1, int(params.get("concurrency", 4)))
     warmup = max(0, int(params.get("warmup", 2)))
+    chat = str(params.get("chat", "true")).lower() in ("1", "true", "yes")
+    timeout = float(params.get("request_timeout_seconds", 300))
     want_profile = str(params.get("profile", "true")).lower() in ("1", "true", "yes")
     trace_dir = params.get("trace_dir") or "/tmp/vllm-profile"
 
@@ -85,7 +90,7 @@ def bench(params, doc):
             profile_note = f"start_profile failed: {error}"
 
     for _ in range(warmup):
-        one_request(base_url, model, prompt, max_tokens)
+        one_request(base_url, model, prompt, max_tokens, chat, timeout)
 
     latencies = []
     tokens = 0
@@ -93,7 +98,8 @@ def bench(params, doc):
     started = time.monotonic()
     with concurrent.futures.ThreadPoolExecutor(max_workers=width) as pool:
         futures = [
-            pool.submit(one_request, base_url, model, prompt, max_tokens) for _ in range(total)
+            pool.submit(one_request, base_url, model, prompt, max_tokens, chat, timeout)
+            for _ in range(total)
         ]
         for index, future in enumerate(concurrent.futures.as_completed(futures), start=1):
             try:
