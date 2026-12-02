@@ -1,0 +1,129 @@
+{
+  "id": "nemotron-h-47b-h200-tp8-nanft-001",
+  "namespace": "ecrncevi-nemotron-campaign",
+  "source": {
+    "repo": "https://github.com/elvircrn/llm-d.git",
+    "ref": "small-model"
+  },
+  "vllm_image": "docker.io/vllm/vllm-openai:nightly",
+  "router": {
+    "chart": "oci://ghcr.io/llm-d/charts/llm-d-router-standalone",
+    "version": "v0",
+    "values": [
+      "guides/recipes/router/base.values.yaml",
+      "guides/wide-ep/router/nemotron-h-47b-overrides.values.yaml"
+    ]
+  },
+  "monitoring": {
+    "grafana_namespace": "llm-d-monitoring",
+    "grafana_service": "llmd-grafana",
+    "auth_secret": "llmd-grafana",
+    "dashboard_uid": "wideep-overview"
+  },
+  "hf_secret": {"source_namespace": "ecrncevi-qwen3-campaign", "name": "llm-d-hf-token"},
+  "results_pvc": "workload-pvc",
+  "results_pvc_provisioning": {"storage": "20Gi", "storage_class": "shared-vast"},
+  "job_node_selector": {"compute.coreweave.com/node-pool": "amd-turin-cpu-pool"},
+  "benchmark_queue": "live-benchmark-client",
+  "campaign_queue": "benchmark-campaign",
+  "rollout_timeout_seconds": 3600,
+  "admission_timeout_seconds": 3600,
+  "cleanup_timeout_seconds": 900,
+  "continue_on_failure": false,
+  "overlays": [
+    {
+      "name": "nightly",
+      "path": "guides/wide-ep/modelserver/gpu/vllm-nemotron-h-47b/deployments/tp8-h200",
+      "model_label": "Nemotron-H-47B-Reasoning-128K",
+      "pod_selector": "llm-d.ai/model=Nemotron-H-47B-Reasoning-128K,llm-d.ai/inference-serving=true",
+      "expected_pods": 1,
+      "build": {
+        "repo": "https://github.com/elvircrn/vllm.git",
+        "steps": [
+          {
+            "ref": "nan-fault-tolerance-base",
+            "action": "checkout"
+          }
+        ]
+      },
+      "vllm_cli_args": {
+        "wide-ep-lws-nvidia-gpu-vllm-nemotron-h-47b-tp8": [
+          "--enable-prefix-caching",
+          "--enable-chunked-prefill",
+          "--max-num-batched-tokens=512",
+          "--async-scheduling"
+        ]
+      },
+      "vllm_env": {
+        "wide-ep-lws-nvidia-gpu-vllm-nemotron-h-47b-tp8": {
+          "VLLM_USE_V2_MODEL_RUNNER": "1",
+          "VLLM_SERVER_DEV_MODE": "1",
+          "MAX_MODEL_LEN": "16384"
+        }
+      },
+      "dimensions": {
+        "topology": "aggregate",
+        "tensor_parallel_size": 8,
+        "total_gpus": 8,
+        "model_runner": "v2",
+        "nan_fault_tolerance": "off"
+      }
+    },
+    {
+      "name": "nan-fault-tolerance",
+      "path": "guides/wide-ep/modelserver/gpu/vllm-nemotron-h-47b/deployments/tp8-h200-nanft",
+      "model_label": "Nemotron-H-47B-Reasoning-128K",
+      "pod_selector": "llm-d.ai/model=Nemotron-H-47B-Reasoning-128K,llm-d.ai/inference-serving=true",
+      "expected_pods": 1,
+      "build": {
+        "repo": "https://github.com/elvircrn/vllm.git",
+        "steps": [
+          {
+            "ref": "nan-fault-tolerance-base",
+            "action": "checkout"
+          },
+          {
+            "ref": "nan-fault-tolerance",
+            "action": "merge"
+          }
+        ]
+      },
+      "vllm_cli_args": {
+        "wide-ep-lws-nvidia-gpu-vllm-nemotron-h-47b-tp8": [
+          "--enable-prefix-caching",
+          "--enable-chunked-prefill",
+          "--max-num-batched-tokens=512",
+          "--async-scheduling"
+        ]
+      },
+      "vllm_env": {
+        "wide-ep-lws-nvidia-gpu-vllm-nemotron-h-47b-tp8": {
+          "VLLM_USE_V2_MODEL_RUNNER": "1",
+          "VLLM_SERVER_DEV_MODE": "1",
+          "MAX_MODEL_LEN": "16384"
+        }
+      },
+      "dimensions": {
+        "topology": "aggregate",
+        "tensor_parallel_size": 8,
+        "total_gpus": 8,
+        "model_runner": "v2",
+        "nan_fault_tolerance": "on"
+      }
+    }
+  ],
+  "benchmarks": [
+    {
+      "tool": "nyann",
+      "concurrencies": [
+        1,
+        4,
+        8
+      ],
+      "duration_seconds": 60,
+      "isl": 4096,
+      "osl": 4096,
+      "warmup_seconds": 60
+    }
+  ]
+}
