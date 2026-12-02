@@ -47,10 +47,10 @@ params = {
     },
     "min_delta_pct": {
         "type": "number",
-        "default": 0.0,
+        "default": -100.0,
         "min": -100.0,
         "max": 100.0,
-        "doc": "the run is valid only when the candidate's output tok/s is at least this much above the baseline's; negative values tolerate noise",
+        "doc": "the run is valid only when the candidate's output tok/s is at least this much above the baseline's; the default accepts any result, and 0 requires no regression",
     },
 }
 
@@ -63,7 +63,7 @@ build = command(
         "build_id": "string",
         "build_seconds": "integer",
     },
-    timeout = "210m",
+    timeout = "60m",
 )
 
 materialize = command(

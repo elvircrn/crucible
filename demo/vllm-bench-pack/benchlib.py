@@ -1,11 +1,13 @@
 """Shared plumbing for the vllm-bench tasks: buildit calls, the in-cluster API, and one bench pod."""
 
+import hashlib
 import json
 import os
 import ssl
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -13,7 +15,6 @@ SA = "/var/run/secrets/kubernetes.io/serviceaccount"
 
 BENCH = r"""
 if [ -d /artifact/vllm ]; then export PYTHONPATH=/artifact PYTHONDONTWRITEBYTECODE=1; fi
-export HF_HOME=/tmp/hf
 vllm serve "$MODEL" --served-model-name m --max-model-len 2048 --gpu-memory-utilization 0.85 --port 8000 >/tmp/serve.log 2>&1 &
 for i in $(seq 240); do curl -sf http://127.0.0.1:8000/health >/dev/null 2>&1 && break; sleep 5; done
 curl -sf http://127.0.0.1:8000/health >/dev/null || { echo SERVE_FAILED; tail -40 /tmp/serve.log; exit 1; }
@@ -49,6 +50,10 @@ def document():
 
 def namespace():
     return Path(f"{SA}/namespace").read_text().strip()
+
+
+def run_suffix():
+    return hashlib.sha256(os.environ.get("CRUCIBLE_RUN_NAME", "local").encode()).hexdigest()[:8]
 
 
 def call(*args, timeout=180):
@@ -124,13 +129,37 @@ def wait_pod(name, namespace, deadline_secs, what):
 def delete_pod(name, namespace):
     try:
         k8s("DELETE", f"/api/v1/namespaces/{namespace}/pods/{name}")
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            print(f"deleting pod {name} failed: {e}", flush=True)
     except Exception as e:
         print(f"deleting pod {name} failed: {e}", flush=True)
 
 
+def pod_events(name, namespace):
+    try:
+        data = k8s(
+            "GET",
+            f"/api/v1/namespaces/{namespace}/events?fieldSelector=involvedObject.name={name}",
+        )
+    except Exception as e:
+        return f"events unavailable: {e}"
+    items = data.get("items", []) if isinstance(data, dict) else []
+    return " | ".join(
+        f"{event.get('reason', '')}: {event.get('message', '')}"
+        for event in items
+        if isinstance(event, dict)
+    )
+
+
 def run_bench(name, artifact_subpath, params, namespace, what):
-    volumes = [{"name": "hf", "emptyDir": {}}]
-    mounts = [{"name": "hf", "mountPath": "/tmp/hf"}]
+    volumes = [
+        {
+            "name": "hf",
+            "persistentVolumeClaim": {"claimName": params["artifacts_pvc"]},
+        }
+    ]
+    mounts = [{"name": "hf", "mountPath": "/hf-cache"}]
     if artifact_subpath:
         volumes.append(
             {
@@ -170,6 +199,7 @@ def run_bench(name, artifact_subpath, params, namespace, what):
                         {"name": "MODEL", "value": params["model"]},
                         {"name": "REQUESTS", "value": str(params["requests"])},
                         {"name": "MAX_TOKENS", "value": str(params["max_tokens"])},
+                        {"name": "HF_HOME", "value": "/hf-cache/hf"},
                     ],
                     "resources": {
                         "requests": {"nvidia.com/gpu": 1, "cpu": "8", "memory": "32Gi"},
@@ -182,14 +212,16 @@ def run_bench(name, artifact_subpath, params, namespace, what):
         },
     }
     print(f"{what}: scheduling {name} on one gpu", flush=True)
+    delete_pod(name, namespace)
     k8s("POST", f"/api/v1/namespaces/{namespace}/pods", pod)
     try:
         phase = wait_pod(name, namespace, 2700, what)
         logs = k8s_logs(name, namespace)
+        events = "" if phase == "Succeeded" else pod_events(name, namespace)
     finally:
         delete_pod(name, namespace)
     if phase != "Succeeded":
-        sys.exit(f"{what}: {name} ended {phase}:\n{logs[-3000:]}")
+        sys.exit(f"{what}: {name} ended {phase}: {events}\n{logs[-3000:]}")
     for line in logs.splitlines():
         if line.startswith("BENCH_RESULT "):
             return json.loads(line[len("BENCH_RESULT ") :])

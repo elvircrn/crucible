@@ -13,7 +13,7 @@ doc = b.document()
 params = doc["params"]
 tag = doc["materialize"]["artifact_tag"]
 subpath = "" if which == "baseline" else doc["materialize"]["artifact_subpath"]
-name = f"vllm-bench-{which}-{tag}"
+name = f"vllm-bench-{which}-{tag}-{b.run_suffix()}"
 
 result = b.run_bench(name, subpath, params, b.namespace(), which)
 print(json.dumps({
