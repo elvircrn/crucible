@@ -6,10 +6,7 @@ path = "."
 [workspace]
 dir = "workspace"
 setup_cmd = "mkdir -p workspace && git -C workspace init -q && git -C workspace -c user.email=c@l -c user.name=c -c commit.gpgsign=false commit -q --allow-empty -m baseline"
-
-[[workspace.inject]]
-src = "profile.py"
-dst = "profile.py"
+inject = ["profile.py", "render_report.py", "report_html.py", "dashboard_common.py", "report_assets", "crucible-fonts.css.gz.b64"]
 
 [agent]
 backend = "command"

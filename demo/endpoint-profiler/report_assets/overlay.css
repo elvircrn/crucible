@@ -1,0 +1,15 @@
+/* Toolbar for the merged multi-run overlay, above panels.css. */
+.toolbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: stretch; flex-wrap: wrap;
+              margin: 0 0 16px; background: var(--surface); border: 1px solid var(--hair); }
+.toolbar-label { display: flex; align-items: center; padding: 0 10px; border-right: 1px solid var(--hair);
+                    font-family: var(--font-mono); font-size: 10px; font-weight: 600; text-transform: uppercase;
+                    letter-spacing: 0.08em; color: var(--muted); }
+#concurrencyFilters { display: flex; flex-wrap: wrap; }
+.toolbar button { border: 0; background: transparent; color: var(--ink-2); font-family: var(--font-mono);
+                     font-size: 11px; letter-spacing: 0.04em; padding: 6px 10px; cursor: pointer;
+                     display: inline-flex; align-items: center; gap: 6px; }
+.toolbar button:hover { background: var(--hi); color: var(--ink); }
+/* Selection must not invert on --ink: that fill renders a bright chip under the dark scheme. */
+.concurrency-filter.active, .concurrency-filter.active:hover { background: var(--hi); color: var(--ink);
+                     font-weight: 600; box-shadow: inset 2px 0 0 var(--accent); }
+.concurrency-filter .swatch { width: 8px; height: 8px; background: var(--filter-color); }
