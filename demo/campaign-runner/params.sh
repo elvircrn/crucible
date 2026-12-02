@@ -24,33 +24,6 @@ crucible_kubeconfig() {
         printf '%s' /etc/kube/kubeconfig
         return
     fi
-    sa=/var/run/secrets/kubernetes.io/serviceaccount
-    if [ -r "$sa/token" ] && [ -r "$sa/ca.crt" ]; then
-        built="${TMPDIR:-/tmp}/crucible-kubeconfig"
-        namespace=$(cat "$sa/namespace" 2>/dev/null || true)
-        cat > "$built" <<EOF
-apiVersion: v1
-kind: Config
-clusters:
-- name: in-cluster
-  cluster:
-    server: https://kubernetes.default.svc
-    certificate-authority: $sa/ca.crt
-users:
-- name: service-account
-  user:
-    tokenFile: $sa/token
-contexts:
-- name: in-cluster
-  context:
-    cluster: in-cluster
-    user: service-account
-    namespace: ${namespace:-default}
-current-context: in-cluster
-EOF
-        printf '%s' "$built"
-        return
-    fi
     if [ -r /var/run/kube/token ] && [ -r /var/run/kube/ca.crt ]; then
         built="${TMPDIR:-/tmp}/crucible-kubeconfig"
         cat > "$built" <<EOF
