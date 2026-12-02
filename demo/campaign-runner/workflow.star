@@ -18,7 +18,7 @@ watch = command(
     run = "python3 nvl72-job.py watch",
     depends_on = [submit],
     emits = {"campaign_id": "string", "status": "string"},
-    timeout = "6h",
+    timeout = "4h",
 )
 
 report = command(
@@ -27,7 +27,7 @@ report = command(
     depends_on = [watch],
     emits = {"campaign_id": "string", "report_path": "string", "bytes": "integer"},
     emits_files = ["report.html"],
-    timeout = "2h",
+    timeout = "1h",
 )
 
 workflow(type = "playbook", tasks = [submit, watch, report])

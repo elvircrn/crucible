@@ -180,7 +180,7 @@ def watch():
     wait_job(
         state["namespace"],
         state["job"],
-        float(param("timeout_seconds", "21600")),
+        float(param("timeout_seconds", "14400")),
     )
     print(json.dumps({"campaign_id": state["campaign_id"], "status": "completed"}))
 
