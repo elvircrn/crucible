@@ -1,54 +1,33 @@
 params = {
     "config": {
         "type": "string",
-        "default": "campaign/examples/campaign.qwen3-4b-a100-pirate.json",
-        "doc": "the campaign recipe inside the workspace, mounted into the run",
+        "default": "campaign/examples/campaign.nvl72-smoke.json",
+        "doc": "the campaign recipe inside the workspace",
     },
 }
 
-validate = command(
-    name = "validate",
-    run = "sh run-step.sh validate --fresh",
-    timeout = "15m",
-)
-
-prepare = command(
-    name = "prepare",
-    run = "sh run-step.sh prepare",
-    depends_on = [validate],
-    timeout = "30m",
-)
-
 submit = command(
     name = "submit",
-    run = "sh run-step.sh submit --fresh",
-    depends_on = [prepare],
-    timeout = "30m",
+    run = "python3 nvl72-job.py submit",
+    emits = {"campaign_id": "string", "job": "string", "namespace": "string"},
+    timeout = "10m",
 )
 
-logs = command(
-    name = "logs",
-    run = "sh logs.sh",
-    depends_on = [submit],
-    required = False,
-)
-
-# The campaign's own report, refreshed every minute while the sweep runs and captured when it
-# ends: the run page renders the HTML, trace viewer included.
 watch = command(
     name = "watch",
-    run = "sh run-step.sh watch-cluster --dest report.html",
+    run = "python3 nvl72-job.py watch",
     depends_on = [submit],
-    required = False,
-    emits_files = ["report.html"],
+    emits = {"campaign_id": "string", "status": "string"},
+    timeout = "6h",
 )
 
-traces = command(
-    name = "traces",
-    run = "sh traces.sh",
+report = command(
+    name = "report",
+    run = "python3 nvl72-job.py report",
     depends_on = [watch],
-    required = False,
-    emits_files = ["report.html", "traces/manifest.json"],
+    emits = {"campaign_id": "string", "report_path": "string", "bytes": "integer"},
+    emits_files = ["report.html"],
+    timeout = "2h",
 )
 
-workflow(type = "playbook", tasks = [validate, prepare, submit, logs, watch, traces])
+workflow(type = "playbook", tasks = [submit, watch, report])

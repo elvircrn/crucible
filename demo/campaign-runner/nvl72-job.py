@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""Drive a campaign Job in the cluster from a crucible command task.
+
+The campaign itself runs as benchmark-campaign; this process only submits the
+ConfigMap and Job, watches the Job, and reads the finished report back.
+"""
+import base64
+import json
+import os
+import ssl
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+PACK = Path(__file__).resolve().parent
+WORKSPACE = Path.cwd()
+STATE = WORKSPACE / ".campaign-state.json"
+SERVICE_ACCOUNT = "benchmark-campaign"
+SA_DIR = Path("/var/run/secrets/kubernetes.io/serviceaccount")
+
+sys.path.insert(0, str(PACK / "vendor"))
+sys.path.insert(0, str(PACK / "campaign"))
+import run as campaign  # noqa: E402
+
+
+def param(name, default=""):
+    try:
+        with open(os.environ.get("CRUCIBLE_INPUTS_FILE", "")) as handle:
+            value = json.load(handle).get("params", {}).get(name)
+    except (OSError, ValueError):
+        value = None
+    return default if value is None else str(value)
+
+
+def decode_fonts():
+    fonts = PACK / "campaign/live-aiperf/crucible-fonts.css.gz"
+    encoded = fonts.with_name(fonts.name + ".b64")
+    if not fonts.is_file() and encoded.is_file():
+        fonts.write_bytes(base64.b64decode(encoded.read_text()))
+
+
+def api(method, path, body=None, timeout=60):
+    host = os.environ.get("KUBERNETES_SERVICE_HOST")
+    port = os.environ.get("KUBERNETES_SERVICE_PORT", "443")
+    base = f"https://{host}:{port}" if host else "https://kubernetes.default.svc"
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(base + path, data=data, method=method)
+    request.add_header("Authorization", "Bearer " + (SA_DIR / "token").read_text().strip())
+    request.add_header("Accept", "application/json")
+    if data is not None:
+        request.add_header("Content-Type", "application/json")
+    context = ssl.create_default_context(cafile=str(SA_DIR / "ca.crt"))
+    try:
+        with urllib.request.urlopen(request, context=context, timeout=timeout) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read()
+
+
+def create(kind_path, obj, reuse=False):
+    name = obj["metadata"]["name"]
+    code, body = api("POST", kind_path, obj)
+    if code == 409 and reuse:
+        return
+    if code not in (200, 201):
+        raise RuntimeError(
+            f"creating {obj['kind']} {name} failed: HTTP {code} {body[:400].decode(errors='replace')}"
+        )
+
+
+def wait_job(namespace, name, timeout):
+    deadline = time.monotonic() + timeout
+    path = f"/apis/batch/v1/namespaces/{namespace}/jobs/{name}"
+    last = None
+    while time.monotonic() < deadline:
+        code, body = api("GET", path)
+        if code == 404:
+            raise RuntimeError(f"job {namespace}/{name} disappeared")
+        if code != 200:
+            raise RuntimeError(f"reading job {namespace}/{name} failed: HTTP {code}")
+        status = json.loads(body).get("status") or {}
+        for condition in status.get("conditions") or []:
+            if condition.get("type") in ("Complete", "Failed") and condition.get("status") == "True":
+                if condition["type"] == "Failed":
+                    raise RuntimeError(
+                        f"job {namespace}/{name} failed: {condition.get('message', '')}"
+                    )
+                return
+        state = (
+            status.get("active", 0),
+            status.get("succeeded", 0),
+            status.get("failed", 0),
+        )
+        if state != last:
+            print(f"job {namespace}/{name}: active={state[0]} succeeded={state[1]} failed={state[2]}", flush=True)
+            last = state
+        time.sleep(10)
+    raise RuntimeError(f"job {namespace}/{name} did not finish within {int(timeout)}s")
+
+
+def wait_pod(namespace, name, timeout):
+    deadline = time.monotonic() + timeout
+    path = f"/api/v1/namespaces/{namespace}/pods/{name}"
+    while time.monotonic() < deadline:
+        code, body = api("GET", path)
+        if code == 404:
+            raise RuntimeError(f"pod {namespace}/{name} disappeared")
+        if code != 200:
+            raise RuntimeError(f"reading pod {namespace}/{name} failed: HTTP {code}")
+        phase = (json.loads(body).get("status") or {}).get("phase")
+        if phase == "Succeeded":
+            return
+        if phase == "Failed":
+            _, logs = api("GET", f"{path}/log")
+            raise RuntimeError(
+                f"pod {namespace}/{name} failed: {logs[-2000:].decode(errors='replace')}"
+            )
+        time.sleep(5)
+    raise RuntimeError(f"pod {namespace}/{name} did not finish within {int(timeout)}s")
+
+
+def delete(path):
+    api("DELETE", path)
+
+
+def read_state():
+    return json.loads(STATE.read_text())
+
+
+def write_state(state):
+    STATE.write_text(json.dumps(state, indent=2) + "\n")
+
+
+def recipe_config():
+    recipe = param("config", "campaign/examples/campaign.nvl72-smoke.json")
+    decode_fonts()
+    return campaign.load_config(WORKSPACE / recipe)
+
+
+def submit():
+    config = recipe_config()
+    config = campaign.validate_config(
+        {**config, "id": f"{config['id']}-{time.strftime('%Y%m%d-%H%M%S')}"}
+    )
+    config.setdefault("node_hardware", {})
+    config["concurrent_campaigns"] = 0
+    image = config["runner_image"]
+    namespace = config["namespace"]
+    principal = os.environ.get("CRUCIBLE_RUN_NAME", "crucible")
+    configmap, job = campaign.campaign_job_objects(config, image, SERVICE_ACCOUNT, principal)
+    create(f"/api/v1/namespaces/{namespace}/configmaps", configmap)
+    try:
+        create(f"/apis/batch/v1/namespaces/{namespace}/jobs", job)
+    except Exception:
+        delete(f"/api/v1/namespaces/{namespace}/configmaps/{configmap['metadata']['name']}")
+        raise
+    write_state(
+        {
+            "namespace": namespace,
+            "campaign_id": config["id"],
+            "job": job["metadata"]["name"],
+            "config": config,
+        }
+    )
+    print(
+        json.dumps(
+            {
+                "campaign_id": config["id"],
+                "job": job["metadata"]["name"],
+                "namespace": namespace,
+            }
+        )
+    )
+
+
+def watch():
+    state = read_state()
+    wait_job(
+        state["namespace"],
+        state["job"],
+        float(param("timeout_seconds", "21600")),
+    )
+    print(json.dumps({"campaign_id": state["campaign_id"], "status": "completed"}))
+
+
+def report():
+    state = read_state()
+    config = state["config"]
+    namespace = state["namespace"]
+    campaign_id = state["campaign_id"]
+    name = f"campaign-dl-{campaign_id}"[:63]
+    decode_fonts()
+    bundle = campaign.campaign_source_bundle()
+    configmap = {
+        "apiVersion": "v1",
+        "kind": "ConfigMap",
+        "metadata": {"name": name, "namespace": namespace},
+        "data": {"campaign.json": json.dumps(config)},
+        "binaryData": {"source.tar.gz": base64.b64encode(bundle).decode()},
+    }
+    delete(f"/api/v1/namespaces/{namespace}/configmaps/{name}")
+    create(f"/api/v1/namespaces/{namespace}/configmaps", configmap)
+    job = {
+        "apiVersion": "batch/v1",
+        "kind": "Job",
+        "metadata": {"name": name, "namespace": namespace},
+        "spec": {
+            "backoffLimit": 0,
+            "template": {
+                "spec": {
+                    "restartPolicy": "Never",
+                    "serviceAccountName": SERVICE_ACCOUNT,
+                    "initContainers": [
+                        {
+                            "name": "unpack-source",
+                            "image": config["runner_image"],
+                            "command": [
+                                "sh",
+                                "-c",
+                                "tar -xzf /campaign/source.tar.gz -C /workspace/campaign",
+                            ],
+                            "volumeMounts": [
+                                {"name": "config", "mountPath": "/campaign", "readOnly": True},
+                                {"name": "source", "mountPath": "/workspace/campaign"},
+                            ],
+                        }
+                    ],
+                    "containers": [
+                        {
+                            "name": "download",
+                            "image": config["runner_image"],
+                            "command": [
+                                "sh",
+                                "-c",
+                                "cd /workload && python3 /workspace/campaign/run.py "
+                                "download-cluster --dest /workload/report.html "
+                                "/campaign/campaign.json",
+                            ],
+                            "volumeMounts": [
+                                {"name": "config", "mountPath": "/campaign", "readOnly": True},
+                                {"name": "results", "mountPath": "/workload"},
+                                {"name": "source", "mountPath": "/workspace/campaign"},
+                            ],
+                        }
+                    ],
+                    "volumes": [
+                        {"name": "config", "configMap": {"name": name}},
+                        {
+                            "name": "results",
+                            "persistentVolumeClaim": {"claimName": config["results_pvc"]},
+                        },
+                        {"name": "source", "emptyDir": {}},
+                    ],
+                }
+            },
+        },
+    }
+    delete(f"/apis/batch/v1/namespaces/{namespace}/jobs/{name}")
+    create(f"/apis/batch/v1/namespaces/{namespace}/jobs", job)
+    wait_job(namespace, name, float(param("report_timeout_seconds", "3600")))
+
+    fetch = f"campaign-fetch-{campaign_id}"[:63]
+    delete(f"/api/v1/namespaces/{namespace}/pods/{fetch}")
+    pod = {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {"name": fetch, "namespace": namespace},
+        "spec": {
+            "restartPolicy": "Never",
+            "containers": [
+                {
+                    "name": "fetch",
+                    "image": config["runner_image"],
+                    "command": ["cat", "/workload/report.html"],
+                    "volumeMounts": [{"name": "results", "mountPath": "/workload"}],
+                }
+            ],
+            "volumes": [
+                {
+                    "name": "results",
+                    "persistentVolumeClaim": {"claimName": config["results_pvc"]},
+                }
+            ],
+        },
+    }
+    create(f"/api/v1/namespaces/{namespace}/pods", pod)
+    wait_pod(namespace, fetch, 900)
+    _, page = api("GET", f"/api/v1/namespaces/{namespace}/pods/{fetch}/log")
+    (WORKSPACE / "report.html").write_bytes(page)
+    delete(f"/api/v1/namespaces/{namespace}/pods/{fetch}")
+    delete(f"/apis/batch/v1/namespaces/{namespace}/jobs/{name}")
+    print(
+        json.dumps(
+            {
+                "campaign_id": campaign_id,
+                "report_path": "report.html",
+                "bytes": len(page),
+            }
+        )
+    )
+
+
+def check():
+    config = recipe_config()
+    config = campaign.validate_config(
+        {**config, "id": f"{config['id']}-{time.strftime('%Y%m%d-%H%M%S')}"}
+    )
+    config.setdefault("node_hardware", {})
+    configmap, job = campaign.campaign_job_objects(
+        config, config["runner_image"], SERVICE_ACCOUNT, "check"
+    )
+    print(
+        json.dumps(
+            {
+                "id": config["id"],
+                "configmap": configmap["metadata"]["name"],
+                "job": job["metadata"]["name"],
+                "service_account": job["spec"]["template"]["spec"]["serviceAccountName"],
+                "pvc": config["results_pvc"],
+            }
+        )
+    )
+
+
+COMMANDS = {"submit": submit, "watch": watch, "report": report, "check": check}
+
+
+def main():
+    command = sys.argv[1] if len(sys.argv) > 1 else ""
+    if command not in COMMANDS:
+        raise SystemExit(f"usage: {Path(__file__).name} {'|'.join(COMMANDS)}")
+    COMMANDS[command]()
+
+
+if __name__ == "__main__":
+    main()
