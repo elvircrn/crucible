@@ -27,7 +27,7 @@
       "tool": "aiperf",
       "concurrencies": [1, 2],
       "duration_seconds": 300,
-      "max_context_length": 4096,
+      "max_context_length": 32768,
       "tokenizer": "Qwen/Qwen2.5-0.5B-Instruct"
     }
   ]
