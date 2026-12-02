@@ -4,6 +4,11 @@ params = {
         "default": "campaign/examples/campaign.nvl72-smoke.json",
         "doc": "the campaign recipe inside the workspace",
     },
+    "dataset": {
+        "type": "string",
+        "default": "sharegpt",
+        "doc": "the aiperf public dataset; the served model's context must admit its traces",
+    },
 }
 
 submit = command(
