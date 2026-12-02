@@ -155,21 +155,15 @@ def pod_events(name, namespace):
 def run_bench(name, artifact_subpath, params, namespace, what):
     volumes = [
         {
-            "name": "hf",
+            "name": "artifacts",
             "persistentVolumeClaim": {"claimName": params["artifacts_pvc"]},
         }
     ]
-    mounts = [{"name": "hf", "mountPath": "/hf-cache"}]
+    mounts = [{"name": "artifacts", "mountPath": "/hf-cache"}]
     if artifact_subpath:
-        volumes.append(
-            {
-                "name": "artifact",
-                "persistentVolumeClaim": {"claimName": params["artifacts_pvc"], "readOnly": True},
-            }
-        )
         mounts.append(
             {
-                "name": "artifact",
+                "name": "artifacts",
                 "mountPath": "/artifact",
                 "subPath": artifact_subpath,
                 "readOnly": True,
