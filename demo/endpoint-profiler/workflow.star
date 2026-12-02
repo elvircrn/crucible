@@ -105,4 +105,19 @@ report = evaluate(
     timeout = "2m",
 )
 
-workflow(type = "playbook", tasks = [probe, bench, report])
+html = command(
+    name = "html",
+    run = "python3 render_report.py",
+    depends_on = [report],
+    emits = {
+        "report_path": "string",
+        "bytes": "integer",
+        "model": "string",
+        "requests": "integer",
+        "failures": "integer",
+    },
+    emits_files = ["report.html"],
+    timeout = "5m",
+)
+
+workflow(type = "playbook", tasks = [probe, bench, report, html])
