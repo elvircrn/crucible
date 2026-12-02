@@ -1,0 +1,14 @@
+edition = 2
+
+[workspace]
+inject = ["campaign", "vendor", "campaign.sh", "params.sh", "run-step.sh", "logs.sh", "traces.sh", "tv-embed.py"]
+
+[agent]
+backend   = "command"
+agent_cmd = "true"
+goal      = "Deploy a campaign's serving overlay on the cluster and run its benchmarks."
+
+[workflow]
+type = "playbook"
+file = "workflow.star"
+env  = ["GH_TOKEN?", "CAMPAIGN_PRINCIPAL?", "CAMPAIGN_GRAFANA_USER?", "CAMPAIGN_GRAFANA_PASSWORD?"]

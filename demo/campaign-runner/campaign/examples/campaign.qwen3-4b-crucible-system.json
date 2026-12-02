@@ -1,0 +1,65 @@
+{
+  "id": "qwen3-4b-crucible-system-001",
+  "namespace": "crucible-system",
+  "source": {
+    "repo": "https://github.com/elvircrn/llm-d.git",
+    "ref": "pirate-qwen3-4b-upstream"
+  },
+  "vllm_image": "registry.redhat.io/rhaii-early-access/vllm-cuda-rhel9@sha256:e95153e0bdce2b94d0470d4ac983d3c4b67576280afe99e97ce51700c57f3e5a",
+  "base_url": "http://vllm-qwen3-4b.crucible-system.svc.cluster.local:8000/v1",
+  "results_pvc": "campaign-results",
+  "results_pvc_provisioning": {
+    "storage": "2Gi",
+    "storage_class": "nfs"
+  },
+  "runner_image": "quay.io/rh-ee-ecrncevi/campaign-orchestrator:amd64",
+  "admission": "direct",
+  "rollout_timeout_seconds": 3600,
+  "admission_timeout_seconds": 3600,
+  "cleanup_timeout_seconds": 900,
+  "continue_on_failure": false,
+  "overlays": [
+    {
+      "name": "agg-tp1",
+      "path": "guides/pirate/modelserver/gpu/vllm-qwen3-4b/base",
+      "model_label": "Qwen3-4B-Instruct",
+      "pod_selector": "llm-d.ai/model=Qwen3-4B-Instruct,llm-d.ai/inference-serving=true",
+      "expected_pods": 1,
+      "vllm_cli_args": {
+        "vllm-qwen3-4b": [
+          "--profiler-config.delay_iterations=8",
+          "--profiler-config.max_iterations=32"
+        ]
+      },
+      "dimensions": {
+        "topology": "aggregate",
+        "tp": 1
+      }
+    }
+  ],
+  "benchmarks": [
+    {
+      "tool": "vllm-profile",
+      "role": "aggregate",
+      "benchmarks": [
+        {
+          "tool": "nyann",
+          "concurrencies": [
+            8
+          ],
+          "duration_seconds": 60,
+          "isl": 1024,
+          "osl": 512,
+          "warmup_seconds": 60
+        }
+      ],
+      "point": {
+        "benchmark": "nyann"
+      },
+      "profiler_config": {
+        "torch_profiler_dir": "/tmp/vllm-profile",
+        "torch_profiler_record_shapes": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: benchmark-campaign-serving
+rules:
+  # Grants for overlays and router charts that deploy serving infrastructure
+  # directly. An RHOAI tenant runs the operator-owned LLMInferenceService
+  # path instead and holds none of these permissions, so prepare applies this
+  # pair only when the submitting identity can grant it.
+  - apiGroups: ["leaderworkerset.x-k8s.io"]
+    resources: ["leaderworkersets"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  # The wide-ep modelserver overlays ship PodMonitors; the runner applies and
+  # tears them down with the rest of the manifest.
+  - apiGroups: ["monitoring.coreos.com"]
+    resources: ["podmonitors"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["gateways", "httproutes"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  - apiGroups: ["inference.networking.k8s.io"]
+    resources: ["inferencepools"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  # Read access the campaign-managed EPP router chart's Role grants, so the
+  # runner can create that Role without tripping RBAC escalation checks.
+  - apiGroups: ["llm-d.ai"]
+    resources: ["inferenceobjectives", "inferencemodelrewrites"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["kueue.x-k8s.io"]
+    resources: ["localqueues"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: benchmark-campaign-serving
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: benchmark-campaign-serving
+subjects:
+  - kind: ServiceAccount
+    name: benchmark-campaign

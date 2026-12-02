@@ -1,0 +1,84 @@
+{
+  "id": "kimi-k3-dp4-tp8-h200-001",
+  "namespace": "elvircrn-kimi-k3",
+  "source": {
+    "repo": "https://github.com/elvircrn/llm-d.git",
+    "ref": "codex/kimi-k3-dp4-tp8-h200"
+  },
+  "vllm_image": "vllm/vllm-openai:nightly",
+  "build_repo": "https://github.com/elvircrn/vllm.git",
+  "builds": [
+    {
+      "name": "pr-61989-fi-allreduce",
+      "steps": [
+        {
+          "ref": "fi-allreduce-base",
+          "action": "checkout"
+        },
+        {
+          "ref": "fix/fi-allreduce-single-node-mnnvl",
+          "action": "cherry-pick"
+        }
+      ]
+    }
+  ],
+  "results_pvc": "agentx-results",
+  "results_pvc_provisioning": {"storage": "20Gi", "storage_class": "shared-vast"},
+  "benchmark_queue": "live-benchmark-client",
+  "campaign_queue": "benchmark-campaign",
+  "monitoring": {
+    "grafana_namespace": "llm-d-monitoring",
+    "grafana_service": "llmd-grafana",
+    "auth_secret": "llmd-grafana",
+    "dashboard_uid": "wideep-overview"
+  },
+  "rollout_timeout_seconds": 3600,
+  "admission_timeout_seconds": 3600,
+  "cleanup_timeout_seconds": 600,
+  "continue_on_failure": false,
+  "overlays": [
+    {
+      "name": "aggregate-dp4-tp8-h200",
+      "path": "guides/wide-ep/modelserver/gpu/vllm-kimi-k3/deployments/agg-dp4-tp8-h200",
+      "model_label": "Kimi-K3",
+      "pod_selector": "llm-d.ai/model=Kimi-K3,llm-d.ai/inference-serving=true",
+      "expected_pods": 2,
+      "vllm_cli_args": {
+        "wide-ep-lws-nvidia-gpu-vllm-kimi-k3-dp4-tp8": ["--max-num-seqs=256"]
+      },
+      "dimensions": {
+        "topology": "aggregate",
+        "data_parallel_size": 2,
+        "tensor_parallel_size": 8,
+        "total_gpus": 16,
+        "gpu": "H200",
+        "all2all_backend": "deepep_v2"
+      }
+    }
+  ],
+  "benchmarks": [
+    {
+      "tool": "aiperf",
+      "concurrencies": [
+        1,
+        4,
+        8,
+        16
+      ],
+      "duration_seconds": 900,
+      "max_context_length": 60000
+    },
+    {
+      "tool": "nyann",
+      "concurrencies": [
+        1,
+        4,
+        8
+      ],
+      "duration_seconds": 900,
+      "isl": 1024,
+      "osl": 512,
+      "warmup_seconds": 60
+    }
+  ]
+}
