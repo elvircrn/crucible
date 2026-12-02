@@ -17,6 +17,7 @@ watch = command(
     name = "watch",
     run = "python3 nvl72-job.py watch",
     depends_on = [submit],
+    required = False,
     emits = {"campaign_id": "string", "status": "string"},
     timeout = "4h",
 )
@@ -25,6 +26,7 @@ report = command(
     name = "report",
     run = "python3 nvl72-job.py report",
     depends_on = [watch],
+    join = "passed",
     emits = {"campaign_id": "string", "report_path": "string", "bytes": "integer"},
     emits_files = ["report.html"],
     timeout = "1h",
