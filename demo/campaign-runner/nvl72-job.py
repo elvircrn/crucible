@@ -150,6 +150,10 @@ def submit():
     namespace = config["namespace"]
     principal = os.environ.get("CRUCIBLE_RUN_NAME", "crucible")
     configmap, job = campaign.campaign_job_objects(config, image, SERVICE_ACCOUNT, principal)
+    dataset = param("dataset")
+    if dataset:
+        runner = job["spec"]["template"]["spec"]["containers"][0]
+        runner["env"] = [*(runner.get("env") or []), {"name": "AIPERF_DATASET", "value": dataset}]
     create(f"/api/v1/namespaces/{namespace}/configmaps", configmap)
     try:
         create(f"/apis/batch/v1/namespaces/{namespace}/jobs", job)
