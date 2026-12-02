@@ -1,0 +1,150 @@
+{
+  "id": "qwen3-30b-a3b-h200-pd-nanft-001",
+  "namespace": "ecrncevi-qwen3-campaign",
+  "source": {
+    "repo": "https://github.com/elvircrn/llm-d.git",
+    "ref": "small-model"
+  },
+  "vllm_image": "docker.io/vllm/vllm-openai:nightly",
+  "router": {
+    "chart": "oci://ghcr.io/llm-d/charts/llm-d-router-standalone",
+    "version": "v0",
+    "values": [
+      "guides/recipes/router/base.values.yaml",
+      "guides/wide-ep/router/wide-ep.values.yaml",
+      "guides/wide-ep/router/qwen3-30b-a3b-overrides.values.yaml",
+      "guides/wide-ep/router/qwen3-30b-a3b-dp2.values.yaml"
+    ]
+  },
+  "monitoring": {
+    "grafana_namespace": "llm-d-monitoring",
+    "grafana_service": "llmd-grafana",
+    "auth_secret": "llmd-grafana",
+    "dashboard_uid": "wideep-overview"
+  },
+  "results_pvc": "workload-pvc",
+  "results_pvc_provisioning": {"storage": "20Gi", "storage_class": "shared-vast"},
+  "job_node_selector": {"compute.coreweave.com/node-pool": "amd-turin-cpu-pool"},
+  "hf_secret": {"source_namespace": "ecrncevi-qwen3-campaign", "name": "llm-d-hf-token"},
+  "benchmark_queue": "live-benchmark-client",
+  "campaign_queue": "benchmark-campaign",
+  "rollout_timeout_seconds": 3600,
+  "admission_timeout_seconds": 3600,
+  "cleanup_timeout_seconds": 900,
+  "continue_on_failure": false,
+  "overlays": [
+    {
+      "name": "nightly",
+      "path": "guides/wide-ep/modelserver/gpu/vllm-qwen3-30b-a3b/deployments/p1w1d1w1-dp2",
+      "model_label": "Qwen3-30B-A3B",
+      "pod_selector": "llm-d.ai/model=Qwen3-30B-A3B,llm-d.ai/inference-serving=true",
+      "expected_pods": 2,
+      "build": {
+        "repo": "https://github.com/elvircrn/vllm.git",
+        "steps": [
+          {
+            "ref": "nan-fault-tolerance-base",
+            "action": "checkout"
+          }
+        ]
+      },
+      "vllm_cli_args": {
+        "prefill": [
+          "-cc.cudagraph_mode=NONE",
+          "--kv-cache-dtype=fp8_e4m3"
+        ],
+        "decode": [
+          "--kv-cache-dtype=fp8_e4m3"
+        ]
+      },
+      "vllm_env": {
+        "prefill": {
+          "VLLM_SERVER_DEV_MODE": "1",
+          "MAX_MODEL_LEN": "40960",
+          "MODEL_REPO": "Qwen/Qwen3-30B-A3B-FP8"
+        },
+        "decode": {
+          "VLLM_SERVER_DEV_MODE": "1",
+          "MAX_MODEL_LEN": "40960",
+          "MODEL_REPO": "Qwen/Qwen3-30B-A3B-FP8"
+        }
+      },
+      "dimensions": {
+        "topology": "pd",
+        "nodes": 1,
+        "prefill_gpus": 2,
+        "decode_gpus": 2,
+        "prefill_cuda_graphs": "off",
+        "weights": "fp8-e4m3",
+        "kv_cache": "fp8-e4m3",
+        "nan_fault_tolerance": "off"
+      }
+    },
+    {
+      "name": "nan-fault-tolerance",
+      "path": "guides/wide-ep/modelserver/gpu/vllm-qwen3-30b-a3b/deployments/p1w1d1w1-dp2-nanft",
+      "model_label": "Qwen3-30B-A3B",
+      "pod_selector": "llm-d.ai/model=Qwen3-30B-A3B,llm-d.ai/inference-serving=true",
+      "expected_pods": 2,
+      "build": {
+        "repo": "https://github.com/elvircrn/vllm.git",
+        "steps": [
+          {
+            "ref": "nan-fault-tolerance-base",
+            "action": "checkout"
+          },
+          {
+            "ref": "nan-fault-tolerance",
+            "action": "merge"
+          }
+        ]
+      },
+      "vllm_cli_args": {
+        "prefill": [
+          "-cc.cudagraph_mode=NONE",
+          "--kv-cache-dtype=fp8_e4m3"
+        ],
+        "decode": [
+          "--kv-cache-dtype=fp8_e4m3"
+        ]
+      },
+      "vllm_env": {
+        "prefill": {
+          "VLLM_SERVER_DEV_MODE": "1",
+          "MAX_MODEL_LEN": "40960",
+          "MODEL_REPO": "Qwen/Qwen3-30B-A3B-FP8"
+        },
+        "decode": {
+          "VLLM_SERVER_DEV_MODE": "1",
+          "MAX_MODEL_LEN": "40960",
+          "MODEL_REPO": "Qwen/Qwen3-30B-A3B-FP8"
+        }
+      },
+      "dimensions": {
+        "topology": "pd",
+        "nodes": 1,
+        "prefill_gpus": 2,
+        "decode_gpus": 2,
+        "prefill_cuda_graphs": "off",
+        "weights": "fp8-e4m3",
+        "kv_cache": "fp8-e4m3",
+        "nan_fault_tolerance": "on"
+      }
+    }
+  ],
+  "benchmarks": [
+    {
+      "tool": "lm-eval",
+      "tasks": [
+        "gsm8k"
+      ],
+      "concurrencies": [
+        256
+      ],
+      "num_fewshot": 5,
+      "max_gen_toks": 4096,
+      "timeout_seconds": 21600,
+      "lm_eval_args": ["--apply_chat_template", "--gen_kwargs={\"chat_template_kwargs\":{\"enable_thinking\":false}}", "--limit=64"]
+    }
+  ]
+}
