@@ -1,0 +1,21 @@
+edition = 2
+
+[repo]
+path = "."
+
+[workspace]
+dir = "workspace"
+setup_cmd = "mkdir -p workspace && git -C workspace init -q && git -C workspace -c user.email=c@l -c user.name=c -c commit.gpgsign=false commit -q --allow-empty -m baseline"
+
+[[workspace.inject]]
+src = "profile.py"
+dst = "profile.py"
+
+[agent]
+backend = "command"
+agent_cmd = "true"
+goal = "profile an already-running inference endpoint without holding credentials"
+
+[workflow]
+type = "playbook"
+file = "workflow.star"
