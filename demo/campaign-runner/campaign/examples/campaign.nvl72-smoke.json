@@ -28,7 +28,7 @@
   "benchmarks": [
     {
       "tool": "aiperf",
-      "concurrencies": [1, 2],
+      "concurrencies": [1],
       "duration_seconds": 300,
       "tokenizer": "Qwen/Qwen2.5-0.5B-Instruct"
     }

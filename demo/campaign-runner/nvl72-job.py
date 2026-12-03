@@ -189,12 +189,66 @@ def watch():
     print(json.dumps({"campaign_id": state["campaign_id"], "status": "completed"}))
 
 
+def fetch_pvc_bytes(namespace, config, name, path, timeout):
+    delete(f"/api/v1/namespaces/{namespace}/pods/{name}")
+    pod = {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {"name": name, "namespace": namespace},
+        "spec": {
+            "restartPolicy": "Never",
+            "containers": [
+                {
+                    "name": "fetch",
+                    "image": config["runner_image"],
+                    "command": ["cat", path],
+                    "volumeMounts": [{"name": "results", "mountPath": "/workload"}],
+                }
+            ],
+            "volumes": [
+                {
+                    "name": "results",
+                    "persistentVolumeClaim": {"claimName": config["results_pvc"]},
+                }
+            ],
+        },
+    }
+    create(f"/api/v1/namespaces/{namespace}/pods", pod)
+    try:
+        wait_pod(namespace, name, timeout)
+    except RuntimeError:
+        delete(f"/api/v1/namespaces/{namespace}/pods/{name}")
+        return None
+    _, data = api("GET", f"/api/v1/namespaces/{namespace}/pods/{name}/log")
+    delete(f"/api/v1/namespaces/{namespace}/pods/{name}")
+    return data
+
+
 def report():
     state = read_state()
     config = state["config"]
     namespace = state["namespace"]
     campaign_id = state["campaign_id"]
     name = f"campaign-dl-{campaign_id}"[:63]
+    page = fetch_pvc_bytes(
+        namespace,
+        config,
+        f"campaign-fetch-{campaign_id}"[:63],
+        f"/workload/campaigns/{campaign_id}/index.html",
+        180,
+    )
+    if page:
+        (WORKSPACE / "report.html").write_bytes(page)
+        print(
+            json.dumps(
+                {
+                    "campaign_id": campaign_id,
+                    "report_path": "report.html",
+                    "bytes": len(page),
+                }
+            )
+        )
+        return
     decode_fonts()
     bundle = campaign.campaign_source_bundle()
     configmap = {
@@ -265,35 +319,16 @@ def report():
     create(f"/apis/batch/v1/namespaces/{namespace}/jobs", job)
     wait_job(namespace, name, float(param("report_timeout_seconds", "3600")))
 
-    fetch = f"campaign-fetch-{campaign_id}"[:63]
-    delete(f"/api/v1/namespaces/{namespace}/pods/{fetch}")
-    pod = {
-        "apiVersion": "v1",
-        "kind": "Pod",
-        "metadata": {"name": fetch, "namespace": namespace},
-        "spec": {
-            "restartPolicy": "Never",
-            "containers": [
-                {
-                    "name": "fetch",
-                    "image": config["runner_image"],
-                    "command": ["cat", "/workload/report.html"],
-                    "volumeMounts": [{"name": "results", "mountPath": "/workload"}],
-                }
-            ],
-            "volumes": [
-                {
-                    "name": "results",
-                    "persistentVolumeClaim": {"claimName": config["results_pvc"]},
-                }
-            ],
-        },
-    }
-    create(f"/api/v1/namespaces/{namespace}/pods", pod)
-    wait_pod(namespace, fetch, 900)
-    _, page = api("GET", f"/api/v1/namespaces/{namespace}/pods/{fetch}/log")
+    page = fetch_pvc_bytes(
+        namespace,
+        config,
+        f"campaign-fetch-{campaign_id}"[:63],
+        "/workload/report.html",
+        900,
+    )
+    if not page:
+        raise RuntimeError(f"campaign {campaign_id} produced no report")
     (WORKSPACE / "report.html").write_bytes(page)
-    delete(f"/api/v1/namespaces/{namespace}/pods/{fetch}")
     delete(f"/apis/batch/v1/namespaces/{namespace}/jobs/{name}")
     print(
         json.dumps(
