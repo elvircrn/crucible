@@ -2,7 +2,7 @@
   "id": "nvl72-pr",
   "namespace": "vllm",
   "deployment": "managed",
-  "base_url": "http://pr-campaign-vllm.vllm.svc.cluster.local/v1",
+  "base_url": "http://pr-campaign-vllm.vllm.svc.cluster.local:8000/v1",
   "source": {
     "repo": "https://github.com/elvircrn/crucible.git",
     "ref": "vllm-demo-graph"
