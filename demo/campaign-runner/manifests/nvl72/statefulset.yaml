@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: pr-campaign-vllm
+spec:
+  serviceName: pr-campaign-vllm
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pr-campaign-vllm
+  template:
+    metadata:
+      labels:
+        app: pr-campaign-vllm
+        llm-d.ai/model: Qwen3-30B-A3B
+        llm-d.ai/inference-serving: "true"
+        llm-d.ai/role: decode
+    spec:
+      nodeSelector:
+        oci.oraclecloud.com/rack-name: oci-bth-aiaccelerator-prd005-hpc-rack-2
+      containers:
+        - name: vllm
+          image: docker.io/vllm/vllm-openai:v0.34.0@sha256:e40eb98263fa13418dda684147d73e8ec4a2b0e056a37e955dc189cd1b11dd16
+          command:
+            - /bin/bash
+            - -ceu
+          args:
+            - >-
+              exec vllm serve Qwen/Qwen3-30B-A3B-FP8
+              --served-model-name Qwen3-30B-A3B
+              --port 8000
+              --max-model-len 32768
+              --gpu-memory-utilization 0.85
+          env:
+            - name: HF_HOME
+              value: /hf-cache/hf
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: llm-d-hf-token
+                  key: HF_TOKEN
+            - name: PYTHONPATH
+              value: /src/vllm
+          ports:
+            - name: http
+              containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            failureThreshold: 60
+          resources:
+            requests:
+              cpu: "8"
+              memory: 64Gi
+              nvidia.com/gpu: "1"
+            limits:
+              memory: 64Gi
+              nvidia.com/gpu: "1"
+          volumeMounts:
+            - name: hf-cache
+              mountPath: /hf-cache
+      volumes:
+        - name: hf-cache
+          persistentVolumeClaim:
+            claimName: lustre-pvc-vllm

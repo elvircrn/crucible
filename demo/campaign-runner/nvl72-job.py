@@ -25,13 +25,22 @@ sys.path.insert(0, str(PACK / "campaign"))
 import run as campaign  # noqa: E402
 
 
-def param(name, default=""):
+def input_document():
     try:
         with open(os.environ.get("CRUCIBLE_INPUTS_FILE", "")) as handle:
-            value = json.load(handle).get("params", {}).get(name)
+            return json.load(handle)
     except (OSError, ValueError):
-        value = None
+        return {}
+
+
+def param(name, default=""):
+    value = (input_document().get("params") or {}).get(name)
     return default if value is None else str(value)
+
+
+def producer_output(name, field):
+    value = (input_document().get(name) or {}).get(field)
+    return value if isinstance(value, str) else ""
 
 
 def decode_fonts():
@@ -141,6 +150,13 @@ def recipe_config():
 
 def submit():
     config = recipe_config()
+    image = producer_output("build", "image")
+    if image:
+        config["vllm_image"] = image
+        for key in ("builds", "build_repo", "vllm_images"):
+            config.pop(key, None)
+        for overlay in config.get("overlays") or []:
+            overlay.pop("build", None)
     config = campaign.validate_config(
         {**config, "id": f"{config['id']}-{time.strftime('%Y%m%d-%H%M%S')}"}
     )
