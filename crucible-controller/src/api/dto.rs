@@ -1381,6 +1381,7 @@ mod tests {
                 lines: vec!["outputs:".to_string(), "  draft-pr x1 -> o/r".to_string()],
             }),
             image: Default::default(),
+            watchdog_id: None,
         };
         let v = serde_json::to_value(&ack).expect("serialize");
         assert_eq!(v["provider"], "plat-openai");
