@@ -3,11 +3,15 @@
 import json
 import os
 import shutil
+import ssl
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
+
+SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 
 
 def call(*args, timeout=180):
@@ -28,6 +32,44 @@ def call(*args, timeout=180):
             f"{json.dumps(reply)[-2500:]} {p.stderr[-2500:]}"
         )
     return reply
+
+
+def k8s(method, path, body=None, content_type="application/json"):
+    host = os.environ.get("KUBERNETES_SERVICE_HOST")
+    port = os.environ.get("KUBERNETES_SERVICE_PORT", "443")
+    base = f"https://{host}:{port}" if host else "https://kubernetes.default.svc"
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(base + path, data=data, method=method)
+    request.add_header("Authorization", "Bearer " + (SA / "token").read_text().strip())
+    request.add_header("Accept", "application/json")
+    if data is not None:
+        request.add_header("Content-Type", content_type)
+    context = ssl.create_default_context(cafile=str(SA / "ca.crt"))
+    try:
+        with urllib.request.urlopen(request, context=context, timeout=60) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read()
+
+
+def write_artifact(url):
+    namespace = (SA / "namespace").read_text().strip()
+    body = {
+        "apiVersion": "v1",
+        "kind": "ConfigMap",
+        "metadata": {"name": "vllm-pr-artifact", "namespace": namespace},
+        "data": {"url": url},
+    }
+    code, _ = k8s(
+        "PATCH",
+        f"/api/v1/namespaces/{namespace}/configmaps/vllm-pr-artifact",
+        body,
+        content_type="application/merge-patch+json",
+    )
+    if code == 404:
+        k8s("POST", f"/api/v1/namespaces/{namespace}/configmaps", body)
+    elif code not in (200, 201):
+        sys.exit(f"writing the artifact ConfigMap failed: HTTP {code}")
 
 
 def image_ref(build_id):
@@ -178,11 +220,18 @@ def main():
         print(json.dumps({"status": status, "logs": tail})[-6000:])
         sys.exit(f"build {state}")
 
+    facts = status.get("facts") or {}
+    registry = os.environ["MCP_IMAGE_REPO"].partition("/")[0]
+    digest = facts.get("artifact_digest")
+    artifact = f"http://{registry}/v2/artifacts/blobs/{digest}" if digest else ""
+    if artifact:
+        write_artifact(artifact)
     print(json.dumps({
         "image": image_ref(build_id),
+        "artifact": artifact,
         "seconds": round(time.monotonic() - started),
         "patch_files": files,
-        "bench": status.get("facts") or None,
+        "bench": facts or None,
     }))
 
 

@@ -38,11 +38,6 @@ def param(name, default=""):
     return default if value is None else str(value)
 
 
-def producer_output(name, field):
-    value = (input_document().get(name) or {}).get(field)
-    return value if isinstance(value, str) else ""
-
-
 def decode_fonts():
     fonts = PACK / "campaign/live-aiperf/crucible-fonts.css.gz"
     encoded = fonts.with_name(fonts.name + ".b64")
@@ -150,13 +145,6 @@ def recipe_config():
 
 def submit():
     config = recipe_config()
-    image = producer_output("build", "image")
-    if image:
-        config["vllm_image"] = image
-        for key in ("builds", "build_repo", "vllm_images"):
-            config.pop(key, None)
-        for overlay in config.get("overlays") or []:
-            overlay.pop("build", None)
     config = campaign.validate_config(
         {**config, "id": f"{config['id']}-{time.strftime('%Y%m%d-%H%M%S')}"}
     )
