@@ -54,21 +54,23 @@ def k8s(method, path, body=None, content_type="application/json"):
 
 def write_artifact(url):
     namespace = (SA / "namespace").read_text().strip()
+    name = "vllm-pr-artifact"
+    path = f"/api/v1/namespaces/{namespace}/configmaps/{name}"
     body = {
         "apiVersion": "v1",
         "kind": "ConfigMap",
-        "metadata": {"name": "vllm-pr-artifact", "namespace": namespace},
+        "metadata": {"name": name, "namespace": namespace},
         "data": {"url": url},
     }
-    code, _ = k8s(
-        "PATCH",
-        f"/api/v1/namespaces/{namespace}/configmaps/vllm-pr-artifact",
-        body,
-        content_type="application/merge-patch+json",
-    )
-    if code == 404:
-        k8s("POST", f"/api/v1/namespaces/{namespace}/configmaps", body)
-    elif code not in (200, 201):
+    code, existing = k8s("GET", path)
+    if code == 200:
+        body["metadata"]["resourceVersion"] = json.loads(existing)["metadata"]["resourceVersion"]
+        code, _ = k8s("PUT", path, body)
+    elif code == 404:
+        code, _ = k8s("POST", f"/api/v1/namespaces/{namespace}/configmaps", body)
+    else:
+        sys.exit(f"reading the artifact ConfigMap failed: HTTP {code}")
+    if code not in (200, 201):
         sys.exit(f"writing the artifact ConfigMap failed: HTTP {code}")
 
 
