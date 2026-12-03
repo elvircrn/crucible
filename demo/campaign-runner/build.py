@@ -91,7 +91,10 @@ def main():
     params = json.loads(Path(os.environ["CRUCIBLE_INPUTS_FILE"]).read_text())["params"]
     ref = params.get("vllm_ref", "").strip()
     if not ref:
-        print(json.dumps({"image": "", "seconds": 0, "patch_files": [], "bench": None}))
+        print(json.dumps({
+            "image": "", "artifact": "", "artifact_digest": "", "vllm_sha": "",
+            "seconds": 0, "patch_files": [], "bench": None,
+        }))
         return
 
     src = Path("iter/vllm")
@@ -118,7 +121,11 @@ def main():
          ":(exclude)examples", ":(exclude).github"],
         capture_output=True, text=True, check=True,
     ).stdout
-    files = [l[6:] for l in diff.splitlines() if l.startswith("diff --git ")]
+    files = [
+        line.removeprefix("diff --git a/").split(" b/", 1)[0]
+        for line in diff.splitlines()
+        if line.startswith("diff --git ")
+    ]
     print(f"{ref} at {head}: {len(files)} files changed vs {params['base_sha'][:12]}", flush=True)
     if not diff:
         sys.exit("the ref matches the base image's commit; nothing to iterate")
@@ -231,6 +238,8 @@ def main():
     print(json.dumps({
         "image": image_ref(build_id),
         "artifact": artifact,
+        "artifact_digest": digest or "",
+        "vllm_sha": head,
         "seconds": round(time.monotonic() - started),
         "patch_files": files,
         "bench": facts or None,
