@@ -1,7 +1,7 @@
 edition = 2
 
 [workspace]
-inject = ["campaign", "vendor", "nvl72-job.py", "campaign.sh", "params.sh", "run-step.sh", "logs.sh", "traces.sh", "tv-embed.py"]
+inject = ["campaign", "vendor", "build.py", "nvl72-job.py", "campaign.sh", "params.sh", "run-step.sh", "logs.sh", "traces.sh", "tv-embed.py"]
 
 [agent]
 backend   = "command"
@@ -11,3 +11,4 @@ goal      = "Run a campaign's benchmarks as a Job in the cluster and render its 
 [workflow]
 type = "playbook"
 file = "workflow.star"
+env = ["MCP_IMAGE_REPO", "KUBERNETES_SERVICE_HOST", "KUBERNETES_SERVICE_PORT"]
