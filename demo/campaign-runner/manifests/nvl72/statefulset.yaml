@@ -18,6 +18,23 @@ spec:
     spec:
       nodeSelector:
         oci.oraclecloud.com/rack-name: oci-bth-aiaccelerator-prd005-hpc-rack-2
+      initContainers:
+        - name: fetch-vllm
+          image: quay.io/buildah/stable:latest
+          command:
+            - /bin/bash
+            - -ceu
+          args:
+            - |
+              url=$(cat /artifact-config/url)
+              mkdir -p /src
+              curl -sf "$url" | tar -xf - -C /src
+          volumeMounts:
+            - name: src
+              mountPath: /src
+            - name: artifact-config
+              mountPath: /artifact-config
+              readOnly: true
       containers:
         - name: vllm
           image: docker.io/vllm/vllm-openai:v0.34.0@sha256:e40eb98263fa13418dda684147d73e8ec4a2b0e056a37e955dc189cd1b11dd16
@@ -40,7 +57,7 @@ spec:
                   name: llm-d-hf-token
                   key: HF_TOKEN
             - name: PYTHONPATH
-              value: /src/vllm
+              value: /src
           ports:
             - name: http
               containerPort: 8000
@@ -62,7 +79,15 @@ spec:
           volumeMounts:
             - name: hf-cache
               mountPath: /hf-cache
+            - name: src
+              mountPath: /src
       volumes:
         - name: hf-cache
           persistentVolumeClaim:
             claimName: lustre-pvc-vllm
+        - name: src
+          emptyDir:
+            sizeLimit: 6Gi
+        - name: artifact-config
+          configMap:
+            name: vllm-pr-artifact
