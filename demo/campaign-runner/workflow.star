@@ -63,7 +63,7 @@ params = {
 build = command(
     name = "build",
     run = "python3 build.py",
-    emits = ["image", "artifact", "seconds", "patch_files", "bench"],
+    emits = ["image", "artifact", "artifact_digest", "vllm_sha", "seconds", "patch_files", "bench"],
     timeout = "210m",
 )
 
