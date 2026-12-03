@@ -9,6 +9,11 @@ params = {
         "default": "sharegpt",
         "doc": "the aiperf public dataset; the served model's context must admit its traces",
     },
+    "min_duration": {
+        "type": "string",
+        "default": "300",
+        "doc": "the shortest aiperf sample the runner accepts; lower it only for smoke runs",
+    },
 }
 
 submit = command(

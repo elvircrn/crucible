@@ -15,9 +15,16 @@ source "${SCRIPT_DIR}/../live-lib.sh"
 
 CONCURRENCY="${1:-}"
 DURATION="${2:-900}"
+# The harness marks every sub-900s sample submission_valid=false; 300 is its
+# reference floor, lowered only for explicit smoke runs.
+MIN_DURATION="${AIPERF_MIN_DURATION:-300}"
+if [[ ! "$MIN_DURATION" =~ ^[1-9][0-9]*$ ]]; then
+  echo "AIPERF_MIN_DURATION must be a positive integer" >&2
+  exit 2
+fi
 IFS=',' read -r -a SWEEP_CONCURRENCIES <<< "$CONCURRENCY"
 if (( ${#SWEEP_CONCURRENCIES[@]} == 0 )); then
-  echo "usage: $0 <concurrency|comma-separated-sweep> [duration_seconds 300-7200]" >&2
+  echo "usage: $0 <concurrency|comma-separated-sweep> [duration_seconds ${MIN_DURATION}-7200]" >&2
   exit 2
 fi
 for sweep_concurrency in "${SWEEP_CONCURRENCIES[@]}"; do
@@ -26,8 +33,6 @@ for sweep_concurrency in "${SWEEP_CONCURRENCIES[@]}"; do
     exit 2
   fi
 done
-# The harness marks every sub-900s sample submission_valid=false.
-MIN_DURATION=300
 UNSAFE_OVERRIDE_FLAG=""
 AIPERF_EXPORT_CHECK='assert d["output_token_throughput"]["avg"] > 0, "no output tokens"; assert d.get("metadata", {}).get("submission_valid") is True, "submission_valid is not true"'
 if (( DURATION < 900 )); then

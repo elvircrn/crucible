@@ -29,7 +29,7 @@
     {
       "tool": "aiperf",
       "concurrencies": [1],
-      "duration_seconds": 300,
+      "duration_seconds": 60,
       "tokenizer": "Qwen/Qwen2.5-0.5B-Instruct"
     }
   ]
