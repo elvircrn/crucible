@@ -89,19 +89,39 @@ def image_ref(build_id):
 
 def main():
     params = json.loads(Path(os.environ["CRUCIBLE_INPUTS_FILE"]).read_text())["params"]
-    ref = params.get("vllm_ref", "").strip()
+    raw_experiment = params.get("experiment") or "{}"
+    try:
+        experiment = json.loads(raw_experiment)
+    except ValueError:
+        sys.exit("experiment must be a JSON object")
+    if not isinstance(experiment, dict):
+        sys.exit("experiment must be a JSON object")
+
+    def setting(name, default):
+        return experiment.get(name, params.get(name, default))
+
+    ref = str(setting("vllm_ref", "")).strip()
     if not ref:
         print(json.dumps({
             "image": "", "artifact": "", "artifact_digest": "", "vllm_sha": "",
             "seconds": 0, "patch_files": [], "bench": None,
         }))
         return
+    repo = str(setting("vllm_repo", "https://github.com/vllm-project/vllm.git"))
+    base_image = str(setting("base_image", ""))
+    base_sha = str(setting("base_sha", ""))
+    mode = str(setting("mode", "build"))
+    arch_list = str(setting("arch_list", "10.0"))
+    max_jobs = int(setting("max_jobs", 24))
+    build_timeout = int(setting("build_timeout", 3600))
+    if not base_image or not base_sha:
+        sys.exit("base_image and base_sha are required for a build")
 
     src = Path("iter/vllm")
     subprocess.run(["git", "init", "-q", str(src)], check=True)
     subprocess.run(
         ["git", "-C", str(src), "fetch", "-q", "--depth", "1",
-         params["vllm_repo"], ref],
+         repo, ref],
         check=True,
     )
     subprocess.run(["git", "-C", str(src), "checkout", "-q", "--detach", "FETCH_HEAD"], check=True)
@@ -111,11 +131,11 @@ def main():
     ).stdout.strip()
     subprocess.run(
         ["git", "-C", str(src), "fetch", "-q", "--depth", "1",
-         params["vllm_repo"], params["base_sha"]],
+         repo, base_sha],
         check=True,
     )
     diff = subprocess.run(
-        ["git", "-C", str(src), "diff", params["base_sha"], head,
+        ["git", "-C", str(src), "diff", base_sha, head,
          "--", ".",
          ":(exclude)vllm/benchmarks", ":(exclude)tests", ":(exclude)docs",
          ":(exclude)examples", ":(exclude).github"],
@@ -126,7 +146,7 @@ def main():
         for line in diff.splitlines()
         if line.startswith("diff --git ")
     ]
-    print(f"{ref} at {head}: {len(files)} files changed vs {params['base_sha'][:12]}", flush=True)
+    print(f"{ref} at {head}: {len(files)} files changed vs {base_sha[:12]}", flush=True)
     if not diff:
         sys.exit("the ref matches the base image's commit; nothing to iterate")
 
@@ -135,13 +155,13 @@ def main():
     ctx.mkdir(exist_ok=True)
     (ctx / "kernel.patch").write_text(diff)
 
-    if params["mode"] == "image":
+    if mode == "image":
         context = "iter/vllm"
         script = "cd /src/vllm && python3 setup.py build_ext --inplace"
         if bench:
             script += f" && ( {bench} )"
         build_args = [
-            "--base", params["base_image"],
+            "--base", base_image,
             "--script", script,
             "--path", "/src/vllm",
             "--ccache",
@@ -150,12 +170,12 @@ def main():
             "--cache-key", "vllm-deps=vllm/CMakeLists.txt",
             "--cache-key", "vllm-deps=vllm/cmake/external_projects",
         ]
-    elif params["mode"] == "layer":
+    elif mode == "layer":
         context = "context"
         script = "cd /src/vllm && git apply /iter/kernel.patch && python3 setup.py build_ext --inplace"
         if bench:
             script += f" && ( {bench} )"
-        build_args = ["--base", params["base_image"], "--script", script, "--path", "/iter"]
+        build_args = ["--base", base_image, "--script", script, "--path", "/iter"]
     else:
         context = "context"
         for rel in ("CMakeLists.txt", "cmake/external_projects"):
@@ -194,9 +214,9 @@ def main():
         )
         build_args = [
             "-f", "Dockerfile",
-            "--build-arg", f"BASE={params['base_image']}",
-            "--build-arg", f"CUDA_ARCH_LIST={params['arch_list']}",
-            "--build-arg", f"MAX_JOBS={params['max_jobs']}",
+            "--build-arg", f"BASE={base_image}",
+            "--build-arg", f"CUDA_ARCH_LIST={arch_list}",
+            "--build-arg", f"MAX_JOBS={max_jobs}",
             "--build-arg", f"ARTIFACT={head}.tar",
             "--build-arg", f"REGISTRY={os.environ['MCP_IMAGE_REPO'].partition('/')[0]}",
             "--builder", "buildah",
@@ -212,7 +232,7 @@ def main():
         "build", "--no-wait",
         "-c", context,
         *build_args,
-        "--timeout", str(params["build_timeout"]),
+        "--timeout", str(build_timeout),
     )
     build_id = reply["build_id"]
     print(f"submitted {build_id}", flush=True)

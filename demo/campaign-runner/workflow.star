@@ -58,6 +58,11 @@ params = {
         "max": 7200,
         "doc": "buildit build timeout in seconds",
     },
+    "experiment": {
+        "type": "string",
+        "default": "{}",
+        "doc": "a JSON object of build and overlay overrides for one mapped experiment",
+    },
 }
 
 build = command(
@@ -89,9 +94,14 @@ report = command(
     run = "python3 nvl72-job.py report",
     depends_on = [watch],
     join = "passed",
-    emits = {"campaign_id": "string", "report_path": "string", "bytes": "integer"},
-    emits_files = ["report.html"],
+    emits = {
+        "campaign_id": "string",
+        "report_path": "string",
+        "summary_path": "string",
+        "bytes": "integer",
+    },
+    emits_files = ["report.html", "summary.json"],
     timeout = "1h",
 )
 
-workflow(type = "playbook", tasks = [build, submit, watch, report])
+workflow(type = "playbook", tasks = [build, submit, watch, report], result = report)

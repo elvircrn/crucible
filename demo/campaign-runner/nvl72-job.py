@@ -38,6 +38,17 @@ def param(name, default=""):
     return default if value is None else str(value)
 
 
+def experiment():
+    raw = param("experiment", "{}")
+    try:
+        value = json.loads(raw)
+    except ValueError as error:
+        raise RuntimeError(f"experiment is not JSON: {error}") from error
+    if not isinstance(value, dict):
+        raise RuntimeError("experiment must be a JSON object")
+    return value
+
+
 def producer_output(name, field):
     value = (input_document().get(name) or {}).get(field)
     return value if isinstance(value, str) else ""
@@ -150,6 +161,19 @@ def recipe_config():
 
 def submit():
     config = recipe_config()
+    exp = experiment()
+    overrides = exp.get("campaign") or {}
+    if not isinstance(overrides, dict):
+        raise RuntimeError("experiment.campaign must be a JSON object")
+    config.update(overrides)
+    tuning = exp.get("tuning") or {}
+    if not isinstance(tuning, dict):
+        raise RuntimeError("experiment.tuning must be a JSON object")
+    if tuning:
+        overlays = config.get("overlays") or []
+        if not overlays:
+            raise RuntimeError("experiment.tuning needs a recipe with an overlay")
+        overlays[0].update(tuning)
     sha = producer_output("build", "vllm_sha")
     digest = producer_output("build", "artifact_digest")
     if sha or digest:
@@ -170,8 +194,8 @@ def submit():
     configmap, job = campaign.campaign_job_objects(config, image, SERVICE_ACCOUNT, principal)
     runner = job["spec"]["template"]["spec"]["containers"][0]
     for name, value in (
-        ("AIPERF_DATASET", param("dataset")),
-        ("AIPERF_MIN_DURATION", param("min_duration")),
+        ("AIPERF_DATASET", str(exp.get("dataset") or param("dataset"))),
+        ("AIPERF_MIN_DURATION", str(exp.get("min_duration") or param("min_duration"))),
     ):
         if value:
             runner["env"] = [*(runner.get("env") or []), {"name": name, "value": value}]
@@ -245,6 +269,20 @@ def fetch_pvc_bytes(namespace, config, name, path, timeout):
     return data
 
 
+def write_summary(namespace, config, campaign_id):
+    data = fetch_pvc_bytes(
+        namespace,
+        config,
+        f"campaign-summary-{campaign_id}"[:63],
+        f"/workload/campaigns/{campaign_id}/summary.json",
+        300,
+    )
+    if not data:
+        raise RuntimeError(f"campaign {campaign_id} produced no summary.json")
+    (WORKSPACE / "summary.json").write_bytes(data)
+    return "summary.json"
+
+
 def report():
     state = read_state()
     config = state["config"]
@@ -260,11 +298,13 @@ def report():
     )
     if page:
         (WORKSPACE / "report.html").write_bytes(page)
+        summary_path = write_summary(namespace, config, campaign_id)
         print(
             json.dumps(
                 {
                     "campaign_id": campaign_id,
                     "report_path": "report.html",
+                    "summary_path": summary_path,
                     "bytes": len(page),
                 }
             )
@@ -350,12 +390,14 @@ def report():
     if not page:
         raise RuntimeError(f"campaign {campaign_id} produced no report")
     (WORKSPACE / "report.html").write_bytes(page)
+    summary_path = write_summary(namespace, config, campaign_id)
     delete(f"/apis/batch/v1/namespaces/{namespace}/jobs/{name}")
     print(
         json.dumps(
             {
                 "campaign_id": campaign_id,
                 "report_path": "report.html",
+                "summary_path": summary_path,
                 "bytes": len(page),
             }
         )
