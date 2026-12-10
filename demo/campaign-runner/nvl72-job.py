@@ -269,6 +269,29 @@ def fetch_pvc_bytes(namespace, config, name, path, timeout):
     return data
 
 
+def summary_measurements(summary):
+    rows = []
+    for overlay in summary.get("overlays") or []:
+        for benchmark in overlay.get("benchmarks") or []:
+            for row in benchmark.get("measurements") or []:
+                metrics = row.get("metrics") or {}
+                throughput = (metrics.get("output_token_throughput") or {}).get("avg")
+                ttft = (metrics.get("time_to_first_token") or {}).get("p99")
+                tpot = (metrics.get("inter_token_latency") or {}).get("p99")
+                concurrency = row.get("concurrency")
+                if None in (throughput, ttft, tpot, concurrency):
+                    continue
+                rows.append(
+                    {
+                        "concurrency": int(concurrency),
+                        "output_tps": float(throughput),
+                        "p99_ttft_ms": float(ttft),
+                        "p99_tpot_ms": float(tpot),
+                    }
+                )
+    return rows
+
+
 def write_summary(namespace, config, campaign_id):
     data = fetch_pvc_bytes(
         namespace,
@@ -280,7 +303,8 @@ def write_summary(namespace, config, campaign_id):
     if not data:
         raise RuntimeError(f"campaign {campaign_id} produced no summary.json")
     (WORKSPACE / "summary.json").write_bytes(data)
-    return "summary.json"
+    summary = json.loads(data)
+    return "summary.json", summary_measurements(summary), str(summary.get("status", ""))
 
 
 def report():
@@ -298,13 +322,15 @@ def report():
     )
     if page:
         (WORKSPACE / "report.html").write_bytes(page)
-        summary_path = write_summary(namespace, config, campaign_id)
+        summary_path, measurements, status = write_summary(namespace, config, campaign_id)
         print(
             json.dumps(
                 {
                     "campaign_id": campaign_id,
                     "report_path": "report.html",
                     "summary_path": summary_path,
+                    "measurements": measurements,
+                    "status": status,
                     "bytes": len(page),
                 }
             )
@@ -390,7 +416,7 @@ def report():
     if not page:
         raise RuntimeError(f"campaign {campaign_id} produced no report")
     (WORKSPACE / "report.html").write_bytes(page)
-    summary_path = write_summary(namespace, config, campaign_id)
+    summary_path, measurements, status = write_summary(namespace, config, campaign_id)
     delete(f"/apis/batch/v1/namespaces/{namespace}/jobs/{name}")
     print(
         json.dumps(
@@ -398,6 +424,8 @@ def report():
                 "campaign_id": campaign_id,
                 "report_path": "report.html",
                 "summary_path": summary_path,
+                "measurements": measurements,
+                "status": status,
                 "bytes": len(page),
             }
         )

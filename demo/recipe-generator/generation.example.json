@@ -1,0 +1,29 @@
+{
+  "name": "qwen3-30b-rack3",
+  "vllm_ref": "refs/pull/69057/head",
+  "slos": [
+    {
+      "name": "interactive",
+      "p99_ttft_ms": 500,
+      "p99_tpot_ms": 50
+    }
+  ],
+  "islands": [
+    {
+      "name": "rack3",
+      "tuning": {}
+    }
+  ],
+  "axes": [],
+  "base_tuning": {},
+  "gpu_cost_per_hour": 1.0,
+  "gpu_hours_per_campaign": 1.0,
+  "noise_samples": 1,
+  "max_parallel": 1,
+  "stop": {
+    "patience": 2,
+    "min_gain_pct": 1.5,
+    "max_iterations": 5,
+    "gpu_hours_budget": 100
+  }
+}

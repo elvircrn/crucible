@@ -98,6 +98,8 @@ report = command(
         "campaign_id": "string",
         "report_path": "string",
         "summary_path": "string",
+        "measurements": "list",
+        "status": "string",
         "bytes": "integer",
     },
     emits_files = ["report.html", "summary.json"],

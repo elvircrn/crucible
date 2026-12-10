@@ -1,0 +1,14 @@
+edition = 2
+
+[workspace]
+inject = ["plan.py", "score.py", "state.py", "policy.py", "generation.example.json"]
+
+[agent]
+backend = "command"
+agent_cmd = "true"
+goal = "generate a deployment recipe by planning and scoring campaign experiments"
+
+[workflow]
+type = "playbook"
+file = "workflow.star"
+env = ["KUBERNETES_SERVICE_HOST", "KUBERNETES_SERVICE_PORT"]
