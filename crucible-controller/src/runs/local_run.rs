@@ -185,9 +185,13 @@ fn run_env(
             return Err(UndisclosedGrant { name });
         }
         // MCP_ variables configure the local servers a run starts (buildit's image repository
-        // and registry auth mode); none of them carries a credential value.
+        // and registry auth mode); none of them carries a credential value. A pack that names
+        // none starts no local servers, so its run must not inherit the server set.
+        let starts_local_servers = allowlist.iter().any(|item| item.starts_with("MCP_"));
         if HOST_ENV.contains(&name.as_str())
-            || name.starts_with("CRUCIBLE_")
+            || (name.starts_with("CRUCIBLE_")
+                && (name != crucible_contract::agent_servers::ENV_AGENT_SERVERS
+                    || starts_local_servers))
             || name.starts_with("MCP_")
             || allowlisted
         {
@@ -675,6 +679,29 @@ mod tests {
                 "MCP_REGISTRY_AUTH"
             ]
         );
+    }
+
+    #[test]
+    fn a_local_run_that_starts_no_local_servers_drops_the_agent_server_set() {
+        let inherited = [("CRUCIBLE_AGENT_SERVERS", r#"[{"name":"buildit"}]"#)]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()));
+        let env = run_env(inherited, &[], None, None).expect("no allowlisted value");
+        assert!(!env
+            .iter()
+            .any(|(name, _)| name == "CRUCIBLE_AGENT_SERVERS"));
+    }
+
+    #[test]
+    fn a_local_run_with_mcp_configuration_keeps_the_agent_server_set() {
+        let inherited = [("CRUCIBLE_AGENT_SERVERS", r#"[{"name":"buildit"}]"#)]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()));
+        let allowlist = ["MCP_IMAGE_REPO".to_string()];
+        let env = run_env(inherited, &allowlist, None, None).expect("no allowlisted value");
+        assert!(env
+            .iter()
+            .any(|(name, _)| name == "CRUCIBLE_AGENT_SERVERS"));
     }
 
     #[test]
