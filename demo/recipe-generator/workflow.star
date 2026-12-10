@@ -21,7 +21,7 @@ plan = command(
         "experiments": "list",
         "more": "boolean",
         "stop": "boolean",
-        "reason": "string",
+        "note": "string",
     },
     timeout = "5m",
 )
@@ -40,10 +40,9 @@ experiment = call(
 score = command(
     name = "score",
     run = "python3 score.py",
-    depends_on = [plan, optional(experiment)],
+    depends_on = [plan, experiment],
     join = "passed",
-    revise = send_back([plan], rounds = 5),
-    emits = {"frontier": "list", "stop": "boolean", "reason": "string", "round": "integer"},
+    emits = {"frontier": "list", "stop": "boolean", "note": "string", "round": "integer"},
     timeout = "20m",
 )
 

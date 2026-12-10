@@ -127,7 +127,7 @@ def main():
     )
 
     if plan.get("stop"):
-        stop, reason = True, plan.get("reason") or "search exhausted"
+        stop, reason = True, plan.get("note") or "search exhausted"
     else:
         stop, reason = should_stop(
             state["history"],
@@ -142,13 +142,11 @@ def main():
             {
                 "frontier": frontier,
                 "stop": stop,
-                "reason": reason,
+                "note": reason,
                 "round": state["iterations"],
             }
         )
     )
-    if not stop:
-        sys.exit(1)
 
 
 if __name__ == "__main__":
