@@ -138,7 +138,7 @@ def main():
             {
                 "generation": name,
                 "experiments": experiments,
-                "continue": not stop,
+                "more": not stop,
                 "stop": stop,
                 "reason": reason,
             }

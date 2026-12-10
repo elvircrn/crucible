@@ -17,7 +17,7 @@ plan = command(
     emits = {
         "generation": "string",
         "experiments": "list",
-        "continue": "boolean",
+        "more": "boolean",
         "stop": "boolean",
         "reason": "string",
     },
@@ -29,7 +29,7 @@ experiment = call(
     target = playbook("campaign-runner"),
     params = {"config": param("recipe"), "experiment": item()},
     over = each(plan.experiments, max = 8),
-    when = plan.continue,
+    when = plan.more,
     required = False,
     depends_on = [plan],
     budget = budget(wall_clock = "4h"),
