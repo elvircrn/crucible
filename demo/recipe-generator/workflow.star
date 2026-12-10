@@ -1,3 +1,5 @@
+load("@crucible//calls", "playbook")
+
 params = {
     "generation": {
         "type": "string",
