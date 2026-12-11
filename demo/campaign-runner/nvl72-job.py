@@ -184,15 +184,15 @@ def submit():
     if not isinstance(overrides, dict):
         raise RuntimeError("experiment.campaign must be a JSON object")
     config.update(overrides)
-    parallel = exp.get("parallel") or {}
-    if isinstance(parallel, dict):
-        if parallel.get("overlay_path"):
-            overlays = config.get("overlays") or []
-            if not overlays:
-                raise RuntimeError("experiment.parallel needs a recipe with an overlay")
-            overlays[0]["path"] = str(parallel["overlay_path"])
-        if parallel.get("base_url"):
-            config["base_url"] = str(parallel["base_url"])
+    slot = exp.get("slot")
+    if isinstance(slot, int) and not isinstance(slot, bool):
+        overlays = config.get("overlays") or []
+        if not overlays:
+            raise RuntimeError("experiment.slot needs a recipe with an overlay")
+        overlays[0]["path"] = f"demo/campaign-runner/manifests/nvl72-rack3-{slot}"
+        config["base_url"] = (
+            f"http://rg{slot}-pr-campaign-vllm.vllm.svc.cluster.local:8000/v1"
+        )
     tuning = exp.get("tuning") or {}
     if not isinstance(tuning, dict):
         raise RuntimeError("experiment.tuning must be a JSON object")
@@ -214,7 +214,7 @@ def submit():
                 dimensions["vllm_build_sha"] = sha
             if digest:
                 dimensions["vllm_artifact"] = digest
-    slot = (exp.get("parallel") or {}).get("slot")
+    slot = exp.get("slot")
     suffix = f"-s{slot}" if isinstance(slot, int) and not isinstance(slot, bool) else ""
     config = campaign.validate_config(
         {**config, "id": f"{config['id']}-{time.strftime('%Y%m%d-%H%M%S')}{suffix}"}
@@ -321,6 +321,7 @@ def summary_measurements(summary):
                         "output_tps": float(throughput),
                         "p99_ttft_ms": float(ttft),
                         "p99_tpot_ms": float(tpot),
+                        "telemetry": metrics,
                     }
                 )
     return rows

@@ -2,10 +2,11 @@
 
 import json
 import os
+import statistics
 import sys
 from pathlib import Path
 
-from policy import eval_passes, noise_floor, score, should_stop
+from policy import candidate_key, clears_noise, eval_passes, noise_floor, score, should_stop
 from state import read_state, write_state
 
 MAX_EXPERIMENTS = 200
@@ -63,8 +64,10 @@ def ingest(state, config, pending, outputs, results):
     gpu_cost = float(config.get("gpu_cost_per_hour", 1.0))
     slos = config.get("slos") or []
     noise_samples = max(1, int(config.get("noise_samples", 1)))
+    confirm_trials = max(1, int(config.get("confirm_trials", 1)))
     state.setdefault("baseline", {})
     state.setdefault("noise", {})
+    state.setdefault("trials", {})
 
     for index, proposal in enumerate(pending):
         instance = proposal.get("instance") or ""
@@ -84,6 +87,7 @@ def ingest(state, config, pending, outputs, results):
         gpus = int(proposal.get("gpus") or 1)
         hours = measured_gpu_hours(result, config)
         points = []
+        per_slo = {}
         for slo in slos:
             key = f"{island}|{slo['name']}"
             noise = state["noise"].get(key)
@@ -99,22 +103,42 @@ def ingest(state, config, pending, outputs, results):
                 reference=reference,
             )
             points.append(point)
+            per_slo[slo["name"]] = point
             if proposal.get("baseline") and eligible:
                 state["baseline"].setdefault(key, []).append(point["objective"])
-            frontier_key = f"{slo['name']}|{island}"
-            current = state["frontier"].get(frontier_key)
-            improves = current is None or point["objective"] > current["objective"]
-            trusted = proposal.get("baseline") or point["clears_noise"]
-            if eligible and point["objective"] > 0 and improves and trusted:
-                state["frontier"][frontier_key] = {
-                    "slo": slo["name"],
-                    "island": island,
-                    "objective": point["objective"],
+                frontier_key = f"{slo['name']}|{island}"
+                current = state["frontier"].get(frontier_key)
+                if point["objective"] > 0 and (
+                    current is None or point["objective"] > current["objective"]
+                ):
+                    state["frontier"][frontier_key] = {
+                        "slo": slo["name"],
+                        "island": island,
+                        "objective": point["objective"],
+                        "tuning": tuning,
+                        "flags": point["flags"],
+                        "goodput": point["goodput"],
+                        "clears_noise": point["clears_noise"],
+                    }
+        if not proposal.get("baseline"):
+            key = candidate_key(island, tuning)
+            trial = state["trials"].setdefault(
+                key,
+                {
                     "tuning": tuning,
-                    "flags": point["flags"],
-                    "goodput": point["goodput"],
-                    "clears_noise": point["clears_noise"],
+                    "island": island,
+                    "axis": proposal.get("axis"),
+                    "value": proposal.get("value"),
+                    "runs": [],
+                },
+            )
+            trial["runs"].append(
+                {
+                    "eligible": eligible,
+                    "objectives": {name: point["objective"] for name, point in per_slo.items()},
+                    "goodput": {name: point["goodput"] for name, point in per_slo.items()},
                 }
+            )
         state["experiments"].append(
             {
                 "campaign": result.get("campaign_id", "") if result else "",
@@ -130,16 +154,69 @@ def ingest(state, config, pending, outputs, results):
             }
         )
         state["gpu_hours"] += hours
-        if proposal.get("axis"):
-            key = f"{island}|{proposal['axis']}|{proposal.get('value')!r}"
-            if key not in state["explored"]:
-                state["explored"].append(key)
 
     for key, values in state["baseline"].items():
         if len(values) >= noise_samples:
             state["noise"][key] = noise_floor(values)
+    decide_trials(state, slos, confirm_trials)
     state["experiments"] = state["experiments"][-MAX_EXPERIMENTS:]
     state["pending"] = []
+
+
+def decide_trials(state, slos, confirm_trials):
+    for key, trial in list(state["trials"].items()):
+        if key in state["explored"]:
+            continue
+        runs = trial.get("runs") or []
+        eligible = [run for run in runs if run.get("eligible")]
+        if len(eligible) < confirm_trials:
+            if len(runs) >= confirm_trials + 1:
+                state["explored"].append(key)
+            continue
+        decided = True
+        for slo in slos:
+            name = slo["name"]
+            values = [
+                float(run["objectives"][name])
+                for run in eligible
+                if name in (run.get("objectives") or {})
+            ]
+            if len(values) < confirm_trials:
+                decided = False
+                continue
+            noise_key = f"{trial['island']}|{name}"
+            noise = state["noise"].get(noise_key)
+            reference = noise["mean"] if noise else None
+            if reference is None:
+                decided = False
+                continue
+            mean = statistics.fmean(values)
+            if not clears_noise(mean, reference, noise):
+                continue
+            frontier_key = f"{name}|{trial['island']}"
+            current = state["frontier"].get(frontier_key)
+            if current is None or mean > current["objective"]:
+                goodput = statistics.fmean(
+                    float(run["goodput"][name])
+                    for run in eligible
+                    if name in (run.get("goodput") or {})
+                )
+                state["frontier"][frontier_key] = {
+                    "slo": name,
+                    "island": trial["island"],
+                    "objective": mean,
+                    "tuning": trial["tuning"],
+                    "flags": len(trial["tuning"]),
+                    "goodput": goodput,
+                    "clears_noise": True,
+                }
+        if decided:
+            state["explored"].append(key)
+            axis = trial.get("axis")
+            if axis:
+                axis_key = f"{trial['island']}|{axis}|{trial.get('value')!r}"
+                if axis_key not in state["explored"]:
+                    state["explored"].append(axis_key)
 
 
 def main():

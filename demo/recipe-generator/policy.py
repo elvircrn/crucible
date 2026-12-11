@@ -1,10 +1,15 @@
 """The generation's objective, noise floor, Occam penalty and stopping rule."""
 
+import json
 import statistics
 
 PENALTY_PER_FLAG = 0.005
 MAX_PENALTY = 0.10
 NOISE_SIGMAS = 2.0
+
+
+def candidate_key(island, tuning):
+    return f"{island}|{json.dumps(tuning, sort_keys=True)}"
 
 
 def passes(measurement, slo):

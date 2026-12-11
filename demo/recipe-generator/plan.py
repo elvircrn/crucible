@@ -7,6 +7,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from policy import candidate_key
 from state import read_state, write_state
 
 MAX_FANOUT = 8
@@ -30,6 +31,7 @@ def initial_state(name, config):
         "experiments": [],
         "frontier": {},
         "explored": [],
+        "trials": {},
         "noise": {},
         "history": [],
         "gpu_hours": 0.0,
@@ -45,20 +47,9 @@ def experiment_string(config, proposal):
             "tuning": proposal.get("tuning") or {},
             "gpus": proposal.get("gpus", 1),
             "role": config.get("vllm_role", "decode"),
-            "parallel": proposal.get("parallel"),
+            "slot": proposal.get("slot"),
         }
     )
-
-
-def parallel_for(config, slot):
-    parallel = config.get("parallel") or {}
-    if "overlay" not in parallel or "base_url" not in parallel:
-        return None
-    return {
-        "slot": slot,
-        "overlay_path": str(parallel["overlay"]).format(slot=slot),
-        "base_url": str(parallel["base_url"]).format(slot=slot),
-    }
 
 
 def plan(config, state):
@@ -74,11 +65,13 @@ def plan(config, state):
     if state["gpu_hours"] >= float(stop.get("gpu_hours_budget", 100.0)):
         return [], f"gpu-hour budget {stop.get('gpu_hours_budget', 100.0)} reached"
 
-    slots = max(1, min(int((config.get("parallel") or {}).get("slots", 1)), MAX_FANOUT))
+    parallel = config.get("parallel") or {}
+    slots = max(1, min(int(parallel.get("slots", 1)), MAX_FANOUT))
     max_parallel = max(1, min(int(config.get("max_parallel", 1)), MAX_FANOUT, slots))
     noise_samples = max(1, int(config.get("noise_samples", 1)))
     base_tuning = dict(config.get("base_tuning") or {})
     islands = config.get("islands") or []
+    explored = set(state.get("explored") or [])
     baseline_counts = Counter(
         experiment["island"]
         for experiment in state["experiments"]
@@ -97,7 +90,7 @@ def plan(config, state):
                     "island": island["name"],
                     "tuning": tuning,
                     "gpus": island.get("gpus", 1),
-                    "parallel": parallel_for(config, len(proposals)),
+                    "slot": len(proposals) if parallel else None,
                     "baseline": True,
                     "axis": None,
                     "value": None,
@@ -121,17 +114,22 @@ def plan(config, state):
             tuning = {**base_tuning, **(island.get("tuning") or {})}
         for axis in config.get("axes") or []:
             for value in axis.get("values") or []:
-                key = f"{island['name']}|{axis['name']}|{value!r}"
-                if key in state["explored"] or tuning.get(axis["name"]) == value:
+                if tuning.get(axis["name"]) == value:
+                    continue
+                axis_key = f"{island['name']}|{axis['name']}|{value!r}"
+                if axis_key in explored:
                     continue
                 candidate = dict(tuning)
                 candidate[axis["name"]] = value
+                key = candidate_key(island["name"], candidate)
+                if key in explored:
+                    continue
                 proposals.append(
                     {
                         "island": island["name"],
                         "tuning": candidate,
                         "gpus": island.get("gpus", 1),
-                        "parallel": parallel_for(config, len(proposals)),
+                        "slot": len(proposals) if parallel else None,
                         "baseline": False,
                         "axis": axis["name"],
                         "value": value,
