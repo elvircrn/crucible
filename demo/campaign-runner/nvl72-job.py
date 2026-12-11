@@ -12,6 +12,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 PACK = Path(__file__).resolve().parent
@@ -52,6 +53,23 @@ def experiment():
 def producer_output(name, field):
     value = (input_document().get(name) or {}).get(field)
     return value if isinstance(value, str) else ""
+
+
+def cli_args(tuning):
+    args = []
+    for name, value in tuning.items():
+        flag = "--" + str(name).replace("_", "-")
+        if isinstance(value, bool):
+            if value:
+                args.append(flag)
+            continue
+        args.append(f"{flag}={value}")
+    return args
+
+
+def experiment_gpus(exp):
+    value = exp.get("gpus")
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 1
 
 
 def decode_fonts():
@@ -173,7 +191,11 @@ def submit():
         overlays = config.get("overlays") or []
         if not overlays:
             raise RuntimeError("experiment.tuning needs a recipe with an overlay")
-        overlays[0].update(tuning)
+        role = str(exp.get("role") or "decode")
+        overlay = overlays[0]
+        role_args = dict(overlay.get("vllm_cli_args") or {})
+        role_args[role] = [*(role_args.get(role) or []), *cli_args(tuning)]
+        overlay["vllm_cli_args"] = role_args
     sha = producer_output("build", "vllm_sha")
     digest = producer_output("build", "artifact_digest")
     if sha or digest:
@@ -211,6 +233,7 @@ def submit():
             "campaign_id": config["id"],
             "job": job["metadata"]["name"],
             "config": config,
+            "experiment": exp,
         }
     )
     print(
@@ -292,7 +315,52 @@ def summary_measurements(summary):
     return rows
 
 
-def write_summary(namespace, config, campaign_id):
+EVAL_METRICS = ("exact_match,strict-match", "exact_match,flexible-extract")
+
+
+def summary_evals(summary):
+    rows = []
+    for overlay in summary.get("overlays") or []:
+        for benchmark in overlay.get("benchmarks") or []:
+            if benchmark.get("tool") != "lm-eval":
+                continue
+            for measurement in benchmark.get("measurements") or []:
+                for task, entry in (measurement.get("tasks") or {}).items():
+                    metrics = entry.get("metrics") or {}
+                    accuracy = next(
+                        (
+                            float(metrics[key]["avg"])
+                            for key in EVAL_METRICS
+                            if (metrics.get(key) or {}).get("avg") is not None
+                        ),
+                        None,
+                    )
+                    if accuracy is None:
+                        continue
+                    rows.append(
+                        {
+                            "task": task,
+                            "accuracy": accuracy,
+                            "samples": entry.get("effective_samples")
+                            or entry.get("successful_requests"),
+                        }
+                    )
+    return rows
+
+
+def campaign_gpu_hours(summary, gpus):
+    try:
+        start = datetime.fromisoformat(str(summary.get("started_at")))
+        end = datetime.fromisoformat(str(summary.get("finished_at")))
+    except ValueError:
+        return 0.0
+    seconds = (end - start).total_seconds()
+    if seconds <= 0:
+        return 0.0
+    return round(seconds / 3600.0 * gpus, 4)
+
+
+def write_summary(namespace, config, campaign_id, gpus):
     data = fetch_pvc_bytes(
         namespace,
         config,
@@ -304,7 +372,13 @@ def write_summary(namespace, config, campaign_id):
         raise RuntimeError(f"campaign {campaign_id} produced no summary.json")
     (WORKSPACE / "summary.json").write_bytes(data)
     summary = json.loads(data)
-    return "summary.json", summary_measurements(summary), str(summary.get("status", ""))
+    return (
+        "summary.json",
+        summary_measurements(summary),
+        summary_evals(summary),
+        str(summary.get("status", "")),
+        campaign_gpu_hours(summary, gpus),
+    )
 
 
 def report():
@@ -312,6 +386,7 @@ def report():
     config = state["config"]
     namespace = state["namespace"]
     campaign_id = state["campaign_id"]
+    gpus = experiment_gpus(state.get("experiment") or {})
     name = f"campaign-dl-{campaign_id}"[:63]
     page = fetch_pvc_bytes(
         namespace,
@@ -322,7 +397,9 @@ def report():
     )
     if page:
         (WORKSPACE / "report.html").write_bytes(page)
-        summary_path, measurements, status = write_summary(namespace, config, campaign_id)
+        summary_path, measurements, evals, status, gpu_hours = write_summary(
+            namespace, config, campaign_id, gpus
+        )
         print(
             json.dumps(
                 {
@@ -330,6 +407,8 @@ def report():
                     "report_path": "report.html",
                     "summary_path": summary_path,
                     "measurements": measurements,
+                    "evals": evals,
+                    "gpu_hours": gpu_hours,
                     "status": status,
                     "bytes": len(page),
                 }
@@ -416,7 +495,9 @@ def report():
     if not page:
         raise RuntimeError(f"campaign {campaign_id} produced no report")
     (WORKSPACE / "report.html").write_bytes(page)
-    summary_path, measurements, status = write_summary(namespace, config, campaign_id)
+    summary_path, measurements, evals, status, gpu_hours = write_summary(
+        namespace, config, campaign_id, gpus
+    )
     delete(f"/apis/batch/v1/namespaces/{namespace}/jobs/{name}")
     print(
         json.dumps(
@@ -425,6 +506,8 @@ def report():
                 "report_path": "report.html",
                 "summary_path": summary_path,
                 "measurements": measurements,
+                "evals": evals,
+                "gpu_hours": gpu_hours,
                 "status": status,
                 "bytes": len(page),
             }

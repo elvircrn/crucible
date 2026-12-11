@@ -99,6 +99,8 @@ report = command(
         "report_path": "string",
         "summary_path": "string",
         "measurements": "list",
+        "evals": "list",
+        "gpu_hours": "number",
         "status": "string",
         "bytes": "integer",
     },

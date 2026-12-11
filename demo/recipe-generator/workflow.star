@@ -34,7 +34,7 @@ experiment = call(
     when = plan.more,
     required = False,
     depends_on = [plan],
-    budget = budget(wall_clock = "4h"),
+    budget = budget(wall_clock = "2h"),
 )
 
 score = command(

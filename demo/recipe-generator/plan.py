@@ -36,8 +36,15 @@ def initial_state(name, config):
     }
 
 
-def experiment_string(config, tuning):
-    return json.dumps({"vllm_ref": config.get("vllm_ref", ""), "tuning": tuning})
+def experiment_string(config, proposal):
+    return json.dumps(
+        {
+            "vllm_ref": config.get("vllm_ref", ""),
+            "tuning": proposal.get("tuning") or {},
+            "gpus": proposal.get("gpus", 1),
+            "role": config.get("vllm_role", "decode"),
+        }
+    )
 
 
 def plan(config, state):
@@ -54,7 +61,7 @@ def plan(config, state):
     baseline_counts = Counter(
         experiment["island"]
         for experiment in state["experiments"]
-        if experiment.get("baseline")
+        if experiment.get("baseline") and experiment.get("eligible")
     )
 
     proposals = []
@@ -66,6 +73,7 @@ def plan(config, state):
             {
                 "island": island["name"],
                 "tuning": tuning,
+                "gpus": island.get("gpus", 1),
                 "baseline": True,
                 "axis": None,
                 "value": None,
@@ -96,6 +104,7 @@ def plan(config, state):
                     {
                         "island": island["name"],
                         "tuning": candidate,
+                        "gpus": island.get("gpus", 1),
                         "baseline": False,
                         "axis": axis["name"],
                         "value": value,
@@ -113,9 +122,11 @@ def plan(config, state):
 
 
 def _finish(config, state, proposals, reason):
+    for proposal in proposals:
+        proposal["instance"] = experiment_string(config, proposal)
     state["pending"] = proposals
     write_state(config["name"], state)
-    experiments = [experiment_string(config, proposal["tuning"]) for proposal in proposals]
+    experiments = [proposal["instance"] for proposal in proposals]
     return experiments, reason
 
 

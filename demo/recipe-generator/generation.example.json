@@ -1,29 +1,56 @@
 {
-  "name": "qwen3-30b-rack3",
+  "name": "qwen3-30b-rack3-search",
   "vllm_ref": "refs/pull/69057/head",
+  "vllm_role": "decode",
   "slos": [
     {
       "name": "interactive",
       "p99_ttft_ms": 500,
       "p99_tpot_ms": 50
+    },
+    {
+      "name": "throughput",
+      "p99_ttft_ms": 2000,
+      "p99_tpot_ms": 100
     }
   ],
+  "eval": {
+    "tasks": [
+      "gsm8k"
+    ],
+    "min_accuracy": 0.5
+  },
   "islands": [
     {
       "name": "rack3",
+      "gpus": 1,
       "tuning": {}
     }
   ],
-  "axes": [],
+  "axes": [
+    {
+      "name": "max_num_batched_tokens",
+      "values": [
+        4096,
+        16384
+      ]
+    },
+    {
+      "name": "max_num_seqs",
+      "values": [
+        64,
+        256
+      ]
+    }
+  ],
   "base_tuning": {},
   "gpu_cost_per_hour": 1.0,
-  "gpu_hours_per_campaign": 1.0,
-  "noise_samples": 1,
+  "noise_samples": 2,
   "max_parallel": 1,
   "stop": {
     "patience": 2,
     "min_gain_pct": 1.5,
-    "max_iterations": 5,
-    "gpu_hours_budget": 100
+    "max_iterations": 6,
+    "gpu_hours_budget": 10
   }
 }

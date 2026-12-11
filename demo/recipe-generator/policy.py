@@ -31,16 +31,31 @@ def occam_penalty(flags):
     return min(MAX_PENALTY, flags * PENALTY_PER_FLAG)
 
 
-def score(measurements, tuning, slo, *, gpu_hours, gpu_cost, noise=None, reference=None):
+def eval_passes(evals, config):
+    gate = config.get("eval") or {}
+    tasks = gate.get("tasks") or []
+    if not tasks:
+        return True
+    minimum = float(gate.get("min_accuracy", 0.0))
+    seen = {row.get("task"): row for row in evals or []}
+    for task in tasks:
+        row = seen.get(task)
+        if row is None or float(row.get("accuracy") or 0.0) < minimum:
+            return False
+    return True
+
+
+def score(measurements, tuning, slo, *, gpus, gpu_cost, eligible=True, noise=None, reference=None):
     throughput = goodput(measurements, slo)
-    gpu_dollars = max(gpu_hours, 0.0) * max(gpu_cost, 0.0)
+    gpu_dollars = max(gpus, 1) * max(gpu_cost, 0.0)
     flags = changed_flags(tuning)
-    if throughput < slo.get("min_goodput", 0.0) or gpu_dollars <= 0:
+    if not eligible or throughput < slo.get("min_goodput", 0.0) or gpu_dollars <= 0:
         objective = 0.0
     else:
         objective = (throughput / gpu_dollars) * (1.0 - occam_penalty(flags))
     clears = (
-        objective > 0
+        eligible
+        and objective > 0
         and reference is not None
         and clears_noise(objective, reference, noise)
     )
@@ -50,6 +65,7 @@ def score(measurements, tuning, slo, *, gpu_hours, gpu_cost, noise=None, referen
         "gpu_dollars": gpu_dollars,
         "flags": flags,
         "objective": objective,
+        "eligible": eligible,
         "clears_noise": clears,
     }
 
