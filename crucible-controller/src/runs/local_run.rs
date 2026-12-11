@@ -185,13 +185,9 @@ fn run_env(
             return Err(UndisclosedGrant { name });
         }
         // MCP_ variables configure the local servers a run starts (buildit's image repository
-        // and registry auth mode); none of them carries a credential value. A pack that names
-        // none starts no local servers, so its run must not inherit the server set.
-        let starts_local_servers = allowlist.iter().any(|item| item.starts_with("MCP_"));
+        // and registry auth mode); none of them carries a credential value.
         if HOST_ENV.contains(&name.as_str())
-            || (name.starts_with("CRUCIBLE_")
-                && (name != crucible_contract::agent_servers::ENV_AGENT_SERVERS
-                    || starts_local_servers))
+            || name.starts_with("CRUCIBLE_")
             || name.starts_with("MCP_")
             || allowlisted
         {
@@ -200,6 +196,26 @@ fn run_env(
     }
     env.extend(item.map(|i| (crate::runs::engine::ITEM_ENV.to_string(), i.to_string())));
     Ok(env)
+}
+
+/// The local port this run's buildit binds. Two runs in one controller pod must not share 8848.
+fn local_agent_server_port(run_id: &str) -> u16 {
+    let mut hash: u64 = 1469598103934665603;
+    for byte in run_id.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(1099511628211);
+    }
+    19000 + (hash % 18000) as u16
+}
+
+fn rewrite_agent_servers(env: &mut [(String, String)], run_id: &str) {
+    let port = local_agent_server_port(run_id);
+    let replacement = format!("host.openshell.internal:{port}");
+    for (name, value) in env {
+        if name == crucible_contract::agent_servers::ENV_AGENT_SERVERS {
+            *value = value.replace("host.openshell.internal:8848", &replacement);
+        }
+    }
 }
 
 /// An allowlisted value the pack's exposure does not disclose as an agent-context credential.
@@ -341,6 +357,7 @@ pub(crate) async fn start(
         crucible_contract::ENV_RUN_NAME.to_string(),
         run_id.to_string(),
     ));
+    rewrite_agent_servers(&mut env, run_id);
     let child = tokio::process::Command::new(&bin)
         .args(&argv)
         .current_dir(&pack)
@@ -682,26 +699,15 @@ mod tests {
     }
 
     #[test]
-    fn a_local_run_that_starts_no_local_servers_drops_the_agent_server_set() {
-        let inherited = [("CRUCIBLE_AGENT_SERVERS", r#"[{"name":"buildit"}]"#)]
-            .into_iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()));
-        let env = run_env(inherited, &[], None, None).expect("no allowlisted value");
-        assert!(!env
-            .iter()
-            .any(|(name, _)| name == "CRUCIBLE_AGENT_SERVERS"));
-    }
-
-    #[test]
-    fn a_local_run_with_mcp_configuration_keeps_the_agent_server_set() {
-        let inherited = [("CRUCIBLE_AGENT_SERVERS", r#"[{"name":"buildit"}]"#)]
-            .into_iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()));
-        let allowlist = ["MCP_IMAGE_REPO".to_string()];
-        let env = run_env(inherited, &allowlist, None, None).expect("no allowlisted value");
-        assert!(env
-            .iter()
-            .any(|(name, _)| name == "CRUCIBLE_AGENT_SERVERS"));
+    fn a_local_run_gets_its_own_agent_server_port() {
+        let mut env = [(
+            "CRUCIBLE_AGENT_SERVERS".to_string(),
+            r#"[{"url":"http://host.openshell.internal:8848/mcp"}]"#.to_string(),
+        )];
+        rewrite_agent_servers(&mut env, "run-a");
+        assert!(!env[0].1.contains("host.openshell.internal:8848"));
+        assert_eq!(local_agent_server_port("run-a"), local_agent_server_port("run-a"));
+        assert_ne!(local_agent_server_port("run-a"), local_agent_server_port("run-b"));
     }
 
     #[test]
