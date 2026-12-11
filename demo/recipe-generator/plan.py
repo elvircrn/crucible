@@ -11,7 +11,7 @@ from policy import candidate_key
 from state import read_state, write_state
 
 MAX_FANOUT = 8
-PENDING_TTL = 5 * 3600
+PENDING_TTL = 900
 
 
 def document():
