@@ -47,6 +47,7 @@ score = command(
     depends_on = [plan, experiment],
     join = "passed",
     emits = {"frontier": "list", "stop": "boolean", "note": "string", "round": "integer"},
+    emits_files = ["recipe.json"],
     timeout = "20m",
 )
 

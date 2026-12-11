@@ -22,6 +22,27 @@ MAX_EXPERIMENTS = 200
 SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 
 
+def write_recipe(name, config, state):
+    recipe = {
+        "generation": name,
+        "vllm_ref": config.get("vllm_ref", ""),
+        "frontier": [
+            {
+                "slo": point["slo"],
+                "island": point["island"],
+                "tuning": point["tuning"],
+                "objective": point["objective"],
+                "goodput": point["goodput"],
+                "clears_noise": point["clears_noise"],
+            }
+            for point in state["frontier"].values()
+        ],
+        "gpu_hours": state["gpu_hours"],
+        "iterations": state["iterations"],
+    }
+    Path("recipe.json").write_text(json.dumps(recipe, indent=2) + "\n")
+
+
 def stop_schedule(schedule_id):
     if not schedule_id:
         return
@@ -274,6 +295,7 @@ def main():
         sys.exit(f"no generation state for {name}; run the plan first")
     plan = doc.get("plan") or {}
     if not plan.get("more", True) and not plan.get("stop", False):
+        write_recipe(name, config, state)
         print(
             json.dumps(
                 {
@@ -305,6 +327,7 @@ def main():
             policy=config.get("stop") or {},
         )
     write_state(name, state)
+    write_recipe(name, config, state)
     frontier = list(state["frontier"].values())
     print(
         json.dumps(
