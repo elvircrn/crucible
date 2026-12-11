@@ -42,13 +42,13 @@ def initial_state(name, config):
 
 
 def workload_payload(workload):
-    return [
-        int(workload.get("isl", 1024)),
-        int(workload.get("osl", 512)),
-        int(workload.get("concurrency", 8)),
-        int(workload.get("duration_seconds", 20)),
-        int(workload.get("warmup_seconds", 20)),
-    ]
+    return {
+        "i": int(workload.get("isl", 1024)),
+        "o": int(workload.get("osl", 512)),
+        "c": int(workload.get("concurrency", 8)),
+        "d": int(workload.get("duration_seconds", 20)),
+        "m": int(workload.get("warmup_seconds", 20)),
+    }
 
 
 def experiment_string(config, proposal):

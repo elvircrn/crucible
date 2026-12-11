@@ -207,9 +207,13 @@ def submit():
         overlays[0]["path"] = overlay_template.format(slot=slot)
         overlays[0]["expected_pods"] = pods
         config["base_url"] = base_template.format(slot=slot)
-    workload = exp.get("w") or []
-    if isinstance(workload, list) and len(workload) == 5:
-        isl, osl, concurrency, duration, warmup = (int(value) for value in workload)
+    workload = exp.get("w") or {}
+    if isinstance(workload, dict) and workload:
+        isl = int(workload.get("i", 1024))
+        osl = int(workload.get("o", 512))
+        concurrency = int(workload.get("c", 8))
+        duration = int(workload.get("d", 20))
+        warmup = int(workload.get("m", 20))
         if exp.get("sc"):
             duration = int(exp.get("sd") or 5)
             warmup = int(exp.get("sm") or 5)
