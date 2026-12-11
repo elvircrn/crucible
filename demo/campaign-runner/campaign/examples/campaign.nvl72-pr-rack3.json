@@ -37,23 +37,6 @@
       "isl": 1024,
       "osl": 512,
       "warmup_seconds": 20
-    },
-    {
-      "tool": "lm-eval",
-      "tasks": [
-        "gsm8k"
-      ],
-      "concurrencies": [
-        8
-      ],
-      "num_fewshot": 5,
-      "max_gen_toks": 1024,
-      "timeout_seconds": 3600,
-      "lm_eval_args": [
-        "--apply_chat_template",
-        "--limit",
-        "20"
-      ]
     }
   ]
 }
