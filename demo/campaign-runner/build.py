@@ -79,7 +79,16 @@ def k8s(method, path, body=None, content_type="application/json"):
         return error.code, error.read()
 
 
-def write_artifact(url):
+def read_artifact():
+    namespace = (SA / "namespace").read_text().strip()
+    path = f"/api/v1/namespaces/{namespace}/configmaps/vllm-pr-artifact"
+    code, body = k8s("GET", path)
+    if code != 200:
+        return {}
+    return json.loads(body).get("data") or {}
+
+
+def write_artifact(url, ref, head, digest, patch_files):
     namespace = (SA / "namespace").read_text().strip()
     name = "vllm-pr-artifact"
     path = f"/api/v1/namespaces/{namespace}/configmaps/{name}"
@@ -87,7 +96,13 @@ def write_artifact(url):
         "apiVersion": "v1",
         "kind": "ConfigMap",
         "metadata": {"name": name, "namespace": namespace},
-        "data": {"url": url},
+        "data": {
+            "url": url,
+            "ref": ref,
+            "head": head,
+            "digest": digest or "",
+            "patch_files": json.dumps(patch_files),
+        },
     }
     code, existing = k8s("GET", path)
     if code == 200:
@@ -156,6 +171,22 @@ def main():
         ["git", "-C", str(src), "rev-parse", "HEAD"],
         capture_output=True, text=True, check=True,
     ).stdout.strip()
+    cached = read_artifact()
+    if cached.get("ref") == ref and cached.get("head") == head and cached.get("url"):
+        print(
+            json.dumps(
+                {
+                    "image": "",
+                    "artifact": cached["url"],
+                    "artifact_digest": cached.get("digest", ""),
+                    "vllm_sha": head,
+                    "seconds": 0,
+                    "patch_files": json.loads(cached.get("patch_files") or "[]"),
+                    "bench": None,
+                }
+            )
+        )
+        return
     subprocess.run(
         ["git", "-C", str(src), "fetch", "-q", "--depth", "1",
          repo, base_sha],
@@ -281,7 +312,7 @@ def main():
     digest = facts.get("artifact_digest")
     artifact = f"http://{registry}/v2/artifacts/blobs/{digest}" if digest else ""
     if artifact:
-        write_artifact(artifact)
+        write_artifact(artifact, ref, head, digest, files)
     print(json.dumps({
         "image": image_ref(build_id),
         "artifact": artifact,
