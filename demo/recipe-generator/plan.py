@@ -52,7 +52,7 @@ def experiment_string(config, proposal):
 def plan(config, state):
     pending = state.get("pending") or []
     if pending:
-        started = float(state.get("pending_at") or 0.0)
+        started = float(state.get("pending_at") or time.time())
         if time.time() - started < PENDING_TTL:
             return [], "a round is already in flight"
         state["pending"] = []

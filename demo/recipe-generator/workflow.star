@@ -33,7 +33,6 @@ experiment = call(
     over = each(plan.experiments, max = 8),
     when = plan.more,
     required = False,
-    depends_on = [plan],
     budget = budget(wall_clock = "4h"),
 )
 

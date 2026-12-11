@@ -50,6 +50,7 @@
       "max_gen_toks": 256,
       "timeout_seconds": 3600,
       "lm_eval_args": [
+        "--apply_chat_template",
         "--limit",
         "100"
       ]
