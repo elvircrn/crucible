@@ -14,9 +14,30 @@ from pathlib import Path
 SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 
 
+def buildit_socket():
+    explicit = os.environ.get("CRUCIBLE_BUILDIT_SOCKET")
+    if explicit and Path(explicit).is_file():
+        return explicit
+    inputs = os.environ.get("CRUCIBLE_INPUTS_FILE")
+    if inputs:
+        candidate = Path(inputs).parent / "buildit.sock"
+        if candidate.is_file():
+            return str(candidate)
+    return ""
+
+
+def buildit_command(args):
+    command = ["buildit", args[0]]
+    socket = buildit_socket()
+    if socket:
+        command += ["--server", socket]
+    command += list(args[1:])
+    return command
+
+
 def call(*args, timeout=180):
     try:
-        p = subprocess.run(["buildit", *args], capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(buildit_command(args), capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         sys.exit(f"buildit {args[0]} did not answer within {timeout}s")
     lines = p.stdout.strip().splitlines()
