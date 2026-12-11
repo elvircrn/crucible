@@ -1,0 +1,13 @@
+edition = 2
+
+[workspace]
+inject = ["fix.sh"]
+
+[agent]
+backend = "command"
+agent_cmd = "./fix.sh"
+goal = "propose a vLLM or llm-d patch for a failing experiment and summarize it"
+
+[workflow]
+type = "playbook"
+file = "workflow.star"

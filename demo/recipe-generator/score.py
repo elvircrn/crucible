@@ -1,4 +1,4 @@
-"""Score a batch of campaign results into the frontier and decide whether to continue."""
+"""Score a batch of campaign results into the registry and decide whether to continue."""
 
 import json
 import os
@@ -18,59 +18,8 @@ from policy import (
 )
 from state import read_state, write_state
 
-MAX_EXPERIMENTS = 200
+MAX_EXPERIMENTS = 500
 SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
-
-
-def write_recipe(name, config, state):
-    recipe = {
-        "generation": name,
-        "vllm_ref": config.get("vllm_ref", ""),
-        "frontier": [
-            {
-                "slo": point["slo"],
-                "island": point["island"],
-                "tuning": point["tuning"],
-                "objective": point["objective"],
-                "goodput": point["goodput"],
-                "clears_noise": point["clears_noise"],
-            }
-            for point in state["frontier"].values()
-        ],
-        "gpu_hours": state["gpu_hours"],
-        "iterations": state["iterations"],
-    }
-    Path("recipe.json").write_text(json.dumps(recipe, indent=2) + "\n")
-
-
-def stop_schedule(schedule_id):
-    if not schedule_id:
-        return
-    namespace = (SA / "namespace").read_text().strip()
-    url = f"http://elvir-crucible-ht-api.{namespace}.svc:8080/api/schedules/{schedule_id}"
-    try:
-        with urllib.request.urlopen(url, timeout=10) as response:
-            current = json.loads(response.read())
-        body = {
-            "playbook": current["playbook"],
-            "target_kind": current["target_kind"],
-            "params": current.get("params") or {},
-            "max_cost": current["max_cost"],
-            "max_time": current["max_time"],
-            "cron_expr": current["cron_expr"],
-            "tz": current.get("tz") or "UTC",
-            "schema_digest": current.get("schema_digest"),
-            "enabled": False,
-        }
-        request = urllib.request.Request(
-            url,
-            data=json.dumps(body).encode(),
-            method="PUT",
-            headers={"Content-Type": "application/json"},
-        )
-        urllib.request.urlopen(request, timeout=10)
-    except (OSError, ValueError, KeyError) as error:
-        print(f"warning: could not disable schedule {schedule_id}: {error}", file=sys.stderr)
 
 
 def document():
@@ -121,14 +70,69 @@ def measured_gpu_hours(result, config):
     return float(config.get("gpu_hours_per_campaign", 1.0))
 
 
+def write_recipe(name, config, state):
+    recipe = {
+        "generation": name,
+        "vllm_ref": config.get("vllm_ref", ""),
+        "frontier": [
+            {
+                "slo": point["slo"],
+                "island": point["island"],
+                "workload": point["workload"],
+                "tuning": point["tuning"],
+                "objective": point["objective"],
+                "goodput": point["goodput"],
+                "clears_noise": point["clears_noise"],
+            }
+            for point in state["frontier"].values()
+        ],
+        "gpu_hours": state["gpu_hours"],
+        "iterations": state["iterations"],
+    }
+    Path("recipe.json").write_text(json.dumps(recipe, indent=2) + "\n")
+
+
+def stop_schedule(schedule_id):
+    if not schedule_id:
+        return
+    namespace = (SA / "namespace").read_text().strip()
+    url = f"http://elvir-crucible-ht-api.{namespace}.svc:8080/api/schedules/{schedule_id}"
+    try:
+        with urllib.request.urlopen(url, timeout=10) as response:
+            current = json.loads(response.read())
+        body = {
+            "playbook": current["playbook"],
+            "target_kind": current["target_kind"],
+            "params": current.get("params") or {},
+            "max_cost": current["max_cost"],
+            "max_time": current["max_time"],
+            "cron_expr": current["cron_expr"],
+            "tz": current.get("tz") or "UTC",
+            "schema_digest": current.get("schema_digest"),
+            "enabled": False,
+        }
+        request = urllib.request.Request(
+            url,
+            data=json.dumps(body).encode(),
+            method="PUT",
+            headers={"Content-Type": "application/json"},
+        )
+        urllib.request.urlopen(request, timeout=10)
+    except (OSError, ValueError, KeyError) as error:
+        print(f"warning: could not disable schedule {schedule_id}: {error}", file=sys.stderr)
+
+
 def ingest(state, config, pending, outputs, results):
     gpu_cost = float(config.get("gpu_cost_per_hour", 1.0))
     slos = config.get("slos") or []
     noise_samples = max(1, int(config.get("noise_samples", 1)))
     confirm_trials = max(1, int(config.get("confirm_trials", 1)))
+    screen = config.get("screen") or {}
+    min_ratio = float(screen.get("min_ratio", 0.9))
     state.setdefault("baseline", {})
     state.setdefault("noise", {})
     state.setdefault("trials", {})
+    state.setdefault("screens", {})
 
     for index, proposal in enumerate(pending):
         instance = proposal.get("instance") or ""
@@ -150,12 +154,14 @@ def ingest(state, config, pending, outputs, results):
         )
         tuning = proposal.get("tuning") or {}
         island = proposal.get("island", "")
+        workload = proposal.get("workload", "")
+        mode = proposal.get("mode") or "sweep"
         gpus = int(proposal.get("gpus") or 1)
         hours = measured_gpu_hours(result, config)
-        points = []
         per_slo = {}
+        points = []
         for slo in slos:
-            key = f"{island}|{slo['name']}"
+            key = f"{island}|{workload}|{slo['name']}"
             noise = state["noise"].get(key)
             reference = noise["mean"] if noise else None
             point = score(
@@ -172,7 +178,7 @@ def ingest(state, config, pending, outputs, results):
             per_slo[slo["name"]] = point
             if proposal.get("baseline") and eligible:
                 state["baseline"].setdefault(key, []).append(point["objective"])
-                frontier_key = f"{slo['name']}|{island}"
+                frontier_key = f"{slo['name']}|{island}|{workload}"
                 current = state["frontier"].get(frontier_key)
                 if point["objective"] > 0 and (
                     current is None or point["objective"] > current["objective"]
@@ -180,19 +186,38 @@ def ingest(state, config, pending, outputs, results):
                     state["frontier"][frontier_key] = {
                         "slo": slo["name"],
                         "island": island,
+                        "workload": workload,
                         "objective": point["objective"],
                         "tuning": tuning,
                         "flags": point["flags"],
                         "goodput": point["goodput"],
                         "clears_noise": point["clears_noise"],
                     }
-        if not proposal.get("baseline"):
-            key = candidate_key(island, tuning)
+        candidate = candidate_key(island, workload, tuning)
+        if mode == "screen":
+            if eligible:
+                state["screens"][candidate] = {
+                    "objectives": {name: point["objective"] for name, point in per_slo.items()}
+                }
+                ratios = []
+                for name, point in per_slo.items():
+                    noise = state["noise"].get(f"{island}|{workload}|{name}")
+                    if noise and noise["mean"] > 0 and not proposal.get("baseline"):
+                        ratios.append(point["objective"] / noise["mean"])
+                if ratios and max(ratios) < min_ratio:
+                    state["explored"].append(candidate)
+                    axis = proposal.get("axis")
+                    if axis:
+                        state["explored"].append(
+                            f"{island}|{workload}|{axis}|{proposal.get('value')!r}"
+                        )
+        elif not proposal.get("baseline"):
             trial = state["trials"].setdefault(
-                key,
+                candidate,
                 {
                     "tuning": tuning,
                     "island": island,
+                    "workload": workload,
                     "axis": proposal.get("axis"),
                     "value": proposal.get("value"),
                     "runs": [],
@@ -209,6 +234,8 @@ def ingest(state, config, pending, outputs, results):
             {
                 "campaign": result.get("campaign_id", "") if result else "",
                 "island": island,
+                "workload": workload,
+                "mode": mode,
                 "tuning": tuning,
                 "baseline": bool(proposal.get("baseline")),
                 "eligible": eligible,
@@ -250,7 +277,7 @@ def decide_trials(state, slos, confirm_trials):
             if len(values) < confirm_trials:
                 decided = False
                 continue
-            noise_key = f"{trial['island']}|{name}"
+            noise_key = f"{trial['island']}|{trial['workload']}|{name}"
             noise = state["noise"].get(noise_key)
             reference = noise["mean"] if noise else None
             if reference is None:
@@ -259,7 +286,7 @@ def decide_trials(state, slos, confirm_trials):
             mean = statistics.fmean(values)
             if not clears_noise(mean, reference, noise):
                 continue
-            frontier_key = f"{name}|{trial['island']}"
+            frontier_key = f"{name}|{trial['island']}|{trial['workload']}"
             current = state["frontier"].get(frontier_key)
             if current is None or mean > current["objective"]:
                 goodput = statistics.fmean(
@@ -270,6 +297,7 @@ def decide_trials(state, slos, confirm_trials):
                 state["frontier"][frontier_key] = {
                     "slo": name,
                     "island": trial["island"],
+                    "workload": trial["workload"],
                     "objective": mean,
                     "tuning": trial["tuning"],
                     "flags": len(trial["tuning"]),
@@ -280,7 +308,9 @@ def decide_trials(state, slos, confirm_trials):
             state["explored"].append(key)
             axis = trial.get("axis")
             if axis:
-                axis_key = f"{trial['island']}|{axis}|{trial.get('value')!r}"
+                axis_key = (
+                    f"{trial['island']}|{trial['workload']}|{axis}|{trial.get('value')!r}"
+                )
                 if axis_key not in state["explored"]:
                     state["explored"].append(axis_key)
 

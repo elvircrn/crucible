@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namePrefix: so1-
+resources:
+  - ../nvl72-scaleout
+patches:
+  - target:
+      kind: StatefulSet
+      name: pr-campaign-vllm
+    patch: |-
+      - op: replace
+        path: /spec/serviceName
+        value: so1-pr-campaign-vllm
+      - op: replace
+        path: /spec/template/spec/nodeSelector
+        value:
+          crucible.ai/recipe-generation: "true"
+      - op: add
+        path: /spec/template/spec/tolerations
+        value:
+          - key: crucible.ai/recipe-generation
+            operator: Equal
+            value: "true"
+            effect: NoSchedule

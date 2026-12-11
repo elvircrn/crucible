@@ -24,6 +24,10 @@ plan = command(
     emits = {
         "generation": "string",
         "experiments": "list",
+        "autofixes": "list",
+        "diagnoses": "list",
+        "fix": "boolean",
+        "diagnose": "boolean",
         "more": "boolean",
         "stop": "boolean",
         "note": "string",
@@ -41,14 +45,34 @@ experiment = call(
     budget = budget(wall_clock = "4h"),
 )
 
+autofix = call(
+    name = "autofix",
+    target = playbook("autofix"),
+    params = {"experiment": item()},
+    over = each(plan.autofixes, max = 2),
+    when = plan.fix,
+    required = False,
+    budget = budget(wall_clock = "1h"),
+)
+
+diagnosis = call(
+    name = "diagnosis",
+    target = playbook("diagnosis"),
+    params = {"experiment": item()},
+    over = each(plan.diagnoses, max = 2),
+    when = plan.diagnose,
+    required = False,
+    budget = budget(wall_clock = "1h"),
+)
+
 score = command(
     name = "score",
     run = "python3 score.py",
-    depends_on = [plan, experiment],
+    depends_on = [plan, experiment, autofix, diagnosis],
     join = "passed",
     emits = {"frontier": "list", "stop": "boolean", "note": "string", "round": "integer"},
     emits_files = ["recipe.json"],
     timeout = "20m",
 )
 
-workflow(type = "playbook", tasks = [plan, experiment, score], result = score)
+workflow(type = "playbook", tasks = [plan, experiment, autofix, diagnosis, score], result = score)

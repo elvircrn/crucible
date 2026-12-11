@@ -1,5 +1,5 @@
 {
-  "name": "qwen3-30b-rack3-search",
+  "name": "qwen3-30b-nvl72-epic",
   "vllm_ref": "refs/pull/69057/head",
   "vllm_role": "decode",
   "slos": [
@@ -16,39 +16,60 @@
   ],
   "islands": [
     {
-      "name": "rack3",
+      "name": "colocated",
       "gpus": 1,
-      "tuning": {}
+      "slots": [0, 1, 2, 3]
+    },
+    {
+      "name": "scaleout",
+      "gpus": 2,
+      "slots": [0, 1]
     }
   ],
+  "workloads": [
+    {
+      "name": "chat",
+      "isl": 1024,
+      "osl": 512,
+      "concurrency": 8,
+      "duration_seconds": 20,
+      "warmup_seconds": 20
+    },
+    {
+      "name": "rag",
+      "isl": 4096,
+      "osl": 256,
+      "concurrency": 4,
+      "duration_seconds": 20,
+      "warmup_seconds": 20
+    }
+  ],
+  "screen": {
+    "duration_seconds": 5,
+    "warmup_seconds": 5,
+    "min_ratio": 0.9,
+    "islands": ["colocated"]
+  },
   "parallel": {
-    "slots": 4
+    "gpus": 4
   },
   "axes": [
     {
       "name": "max_num_batched_tokens",
-      "values": [
-        4096,
-        16384
-      ]
+      "values": [4096, 16384]
     },
     {
       "name": "max_num_seqs",
-      "values": [
-        64,
-        256
-      ]
+      "values": [64, 256]
     }
   ],
-  "base_tuning": {},
-  "gpu_cost_per_hour": 1.0,
   "noise_samples": 2,
   "confirm_trials": 2,
-  "max_parallel": 4,
+  "gpu_cost_per_hour": 1.0,
   "stop": {
     "patience": 2,
     "min_gain_pct": 1.5,
-    "max_iterations": 6,
+    "max_iterations": 10,
     "gpu_hours_budget": 10
   }
 }

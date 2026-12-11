@@ -21,6 +21,19 @@ STATE = WORKSPACE / ".campaign-state.json"
 SERVICE_ACCOUNT = "benchmark-campaign"
 SA_DIR = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 
+ISLANDS = {
+    "colocated": (
+        "demo/campaign-runner/manifests/nvl72-rack3-{slot}",
+        "http://rg{slot}-pr-campaign-vllm.vllm.svc.cluster.local:8000/v1",
+        1,
+    ),
+    "scaleout": (
+        "demo/campaign-runner/manifests/nvl72-scaleout-{slot}",
+        "http://so{slot}-pr-campaign-vllm.vllm.svc.cluster.local:8000/v1",
+        2,
+    ),
+}
+
 sys.path.insert(0, str(PACK / "vendor"))
 sys.path.insert(0, str(PACK / "campaign"))
 import run as campaign  # noqa: E402
@@ -68,7 +81,7 @@ def cli_args(tuning):
 
 
 def experiment_gpus(exp):
-    value = exp.get("gpus")
+    value = exp.get("g")
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 1
 
 
@@ -184,23 +197,41 @@ def submit():
     if not isinstance(overrides, dict):
         raise RuntimeError("experiment.campaign must be a JSON object")
     config.update(overrides)
-    slot = exp.get("slot")
-    if isinstance(slot, int) and not isinstance(slot, bool):
+    island = str(exp.get("i") or "")
+    slot = exp.get("s")
+    if island in ISLANDS and isinstance(slot, int) and not isinstance(slot, bool):
+        overlay_template, base_template, pods = ISLANDS[island]
         overlays = config.get("overlays") or []
         if not overlays:
-            raise RuntimeError("experiment.slot needs a recipe with an overlay")
-        overlays[0]["path"] = f"demo/campaign-runner/manifests/nvl72-rack3-{slot}"
-        config["base_url"] = (
-            f"http://rg{slot}-pr-campaign-vllm.vllm.svc.cluster.local:8000/v1"
-        )
-    tuning = exp.get("tuning") or {}
+            raise RuntimeError("experiment.island needs a recipe with an overlay")
+        overlays[0]["path"] = overlay_template.format(slot=slot)
+        overlays[0]["expected_pods"] = pods
+        config["base_url"] = base_template.format(slot=slot)
+    workload = exp.get("w") or []
+    if isinstance(workload, list) and len(workload) == 5:
+        isl, osl, concurrency, duration, warmup = (int(value) for value in workload)
+        if exp.get("sc"):
+            duration = int(exp.get("sd") or 5)
+            warmup = int(exp.get("sm") or 5)
+        for benchmark in config.get("benchmarks") or []:
+            if benchmark.get("tool") == "nyann":
+                benchmark.update(
+                    {
+                        "isl": isl,
+                        "osl": osl,
+                        "concurrencies": [concurrency],
+                        "duration_seconds": duration,
+                        "warmup_seconds": warmup,
+                    }
+                )
+    tuning = exp.get("t") or {}
     if not isinstance(tuning, dict):
         raise RuntimeError("experiment.tuning must be a JSON object")
     if tuning:
         overlays = config.get("overlays") or []
         if not overlays:
             raise RuntimeError("experiment.tuning needs a recipe with an overlay")
-        role = str(exp.get("role") or "decode")
+        role = str(exp.get("r") or "decode")
         overlay = overlays[0]
         role_args = dict(overlay.get("vllm_cli_args") or {})
         role_args[role] = [*(role_args.get(role) or []), *cli_args(tuning)]
@@ -214,8 +245,13 @@ def submit():
                 dimensions["vllm_build_sha"] = sha
             if digest:
                 dimensions["vllm_artifact"] = digest
-    slot = exp.get("slot")
-    suffix = f"-s{slot}" if isinstance(slot, int) and not isinstance(slot, bool) else ""
+    slot = exp.get("s")
+    island = str(exp.get("i") or "")
+    suffix = (
+        f"-{island}-s{slot}"
+        if isinstance(slot, int) and not isinstance(slot, bool) and island
+        else ""
+    )
     config = campaign.validate_config(
         {**config, "id": f"{config['id']}-{time.strftime('%Y%m%d-%H%M%S')}{suffix}"}
     )

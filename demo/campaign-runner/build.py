@@ -142,7 +142,7 @@ def main():
     def setting(name, default):
         return experiment.get(name, params.get(name, default))
 
-    ref = str(setting("vllm_ref", "")).strip()
+    ref = str(experiment.get("ref") or params.get("vllm_ref", "")).strip()
     if not ref:
         print(json.dumps({
             "image": "", "artifact": "", "artifact_digest": "", "vllm_sha": "",

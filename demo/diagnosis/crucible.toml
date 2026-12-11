@@ -1,0 +1,13 @@
+edition = 2
+
+[workspace]
+inject = ["diagnose.sh"]
+
+[agent]
+backend = "command"
+agent_cmd = "./diagnose.sh"
+goal = "name the bottleneck behind a failing experiment and the evidence for it"
+
+[workflow]
+type = "playbook"
+file = "workflow.star"

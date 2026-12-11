@@ -8,8 +8,8 @@ MAX_PENALTY = 0.10
 NOISE_SIGMAS = 2.0
 
 
-def candidate_key(island, tuning):
-    return f"{island}|{json.dumps(tuning, sort_keys=True)}"
+def candidate_key(island, workload, tuning):
+    return f"{island}|{workload}|{json.dumps(tuning, sort_keys=True)}"
 
 
 def passes(measurement, slo):
