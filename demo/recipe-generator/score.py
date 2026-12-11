@@ -347,7 +347,10 @@ def main():
             max((point["objective"] for point in state["frontier"].values()), default=0.0)
         )
 
-    tested = any(
+    undecided = any(
+        key not in state["explored"] for key in (state.get("trials") or {})
+    )
+    tested = (not undecided) and any(
         proposal.get("mode") == "sweep" and not proposal.get("baseline")
         for proposal in pending
     )
