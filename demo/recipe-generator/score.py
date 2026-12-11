@@ -52,8 +52,11 @@ def ingest(state, config, pending, results):
 
     for index, proposal in enumerate(pending):
         result = results[index] if index < len(results) else None
-        measurements = result.get("measurements") or [] if result else []
-        status = result.get("status") or ("missing" if result is None else "")
+        if result is None:
+            measurements, status = [], "missing"
+        else:
+            measurements = result.get("measurements") or []
+            status = result.get("status") or ""
         tuning = proposal.get("tuning") or {}
         island = proposal.get("island", "")
         points = []

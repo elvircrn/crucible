@@ -19,10 +19,20 @@ def buildit_socket():
     if explicit and Path(explicit).is_file():
         return explicit
     inputs = os.environ.get("CRUCIBLE_INPUTS_FILE")
+    roots = []
     if inputs:
-        candidate = Path(inputs).parent / "buildit.sock"
-        if candidate.is_file():
-            return str(candidate)
+        path = Path(inputs).resolve()
+        roots.extend([path.parent, path.parent.parent, path.parent.parent.parent])
+    cwd = Path.cwd().resolve()
+    roots.extend([cwd.parent, cwd.parent.parent])
+    for root in roots:
+        for candidate in (root / "buildit.sock", root / "state/buildit.sock", root / "pack/state/buildit.sock"):
+            if candidate.is_file():
+                return str(candidate)
+    for root in dict.fromkeys(roots):
+        for found in root.glob("**/buildit.sock"):
+            if found.is_file():
+                return str(found)
     return ""
 
 
