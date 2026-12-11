@@ -3,12 +3,14 @@
 import json
 import os
 import sys
+import time
 from collections import Counter
 from pathlib import Path
 
 from state import read_state, write_state
 
 MAX_FANOUT = 8
+PENDING_TTL = 5 * 3600
 
 
 def document():
@@ -48,6 +50,12 @@ def experiment_string(config, proposal):
 
 
 def plan(config, state):
+    pending = state.get("pending") or []
+    if pending:
+        started = float(state.get("pending_at") or 0.0)
+        if time.time() - started < PENDING_TTL:
+            return [], "a round is already in flight"
+        state["pending"] = []
     stop = config.get("stop") or {}
     if state["iterations"] >= int(stop.get("max_iterations", 5)):
         return [], f"iteration cap {stop.get('max_iterations', 5)} reached"
@@ -125,6 +133,7 @@ def _finish(config, state, proposals, reason):
     for proposal in proposals:
         proposal["instance"] = experiment_string(config, proposal)
     state["pending"] = proposals
+    state["pending_at"] = time.time()
     write_state(config["name"], state)
     experiments = [proposal["instance"] for proposal in proposals]
     return experiments, reason
@@ -143,13 +152,14 @@ def main():
         state = initial_state(name, config)
         state["config"] = config
     experiments, reason = plan(config, state)
-    stop = not experiments
+    busy = not experiments and bool(state.get("pending"))
+    stop = not experiments and not busy
     print(
         json.dumps(
             {
                 "generation": name,
                 "experiments": experiments,
-                "more": not stop,
+                "more": bool(experiments),
                 "stop": stop,
                 "note": reason,
             }

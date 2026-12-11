@@ -151,6 +151,18 @@ def main():
     if state is None:
         sys.exit(f"no generation state for {name}; run the plan first")
     plan = doc.get("plan") or {}
+    if not plan.get("more", True) and not plan.get("stop", False):
+        print(
+            json.dumps(
+                {
+                    "frontier": list(state["frontier"].values()),
+                    "stop": False,
+                    "note": plan.get("note") or "",
+                    "round": state["iterations"],
+                }
+            )
+        )
+        return
     outputs = instance_outputs(doc)
     results = [] if outputs is not None else results_from_document(doc.get("experiment"))
     pending = state.get("pending") or []
