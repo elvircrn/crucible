@@ -79,6 +79,9 @@ export default function CodeSurface({
   saveRef.current = onSave;
   const { theme, options } = useEditorPrefs();
   const language = languageOf(path);
+  // A run-file key can carry a call instance's JSON (brackets, quotes); Monaco parses the path
+  // as a URI, so each segment is encoded while the grammar still reads the original name.
+  const modelPath = path.split('/').map(encodeURIComponent).join('/');
   const editable = onChange !== undefined && !readOnly;
 
   const handleMount: OnMount = (editor) => {
@@ -152,7 +155,7 @@ export default function CodeSurface({
       style={{ height }}
     >
       <Editor
-        path={path}
+        path={modelPath}
         language={language}
         value={value}
         theme={theme}
