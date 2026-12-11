@@ -39,6 +39,8 @@ def results_from_document(raw):
         for key in ("runs", "experiments", "results"):
             if isinstance(raw.get(key), list):
                 return [result_value(item) for item in raw[key]]
+        if isinstance(raw.get("outputs"), dict):
+            return [result_value(item) for item in raw["outputs"].values()]
         return [result_value(item) for item in raw.values()]
     return []
 
