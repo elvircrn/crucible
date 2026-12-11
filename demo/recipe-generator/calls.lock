@@ -1,12 +1,122 @@
 {
   "version": 1,
   "calls": {
+    "autofix": {
+      "kind": "playbook",
+      "pin": {
+        "kind": "revision",
+        "playbook": "autofix",
+        "digest": "tree1:57c7a8e524c5e7d880b119f8f4a71d37728bf44fdf43d7ea3a76a0ffbddb105b"
+      },
+      "interface": {
+        "params": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "experiment": {
+              "type": "string",
+              "description": "the failing experiment, its telemetry and the diagnosis to fix",
+              "default": "{}"
+            }
+          },
+          "required": [],
+          "x-order": [
+            "experiment"
+          ]
+        },
+        "result": [
+          {
+            "field": "confidence",
+            "type": "number"
+          },
+          {
+            "field": "patch",
+            "type": "string"
+          },
+          {
+            "field": "summary",
+            "type": "string"
+          }
+        ],
+        "result_files": [],
+        "graph": {
+          "nodes": [
+            {
+              "id": "fix",
+              "label": "fix",
+              "status": "pending",
+              "detail": {
+                "kind": "playbook_task",
+                "task_kind": "agent"
+              }
+            }
+          ],
+          "edges": [],
+          "omitted": 0
+        }
+      },
+      "interface_digest": "sha256:f2b2f4c0fc61bea7898627cf8740f425ea2ee3aee7a4643cab9eb5f109cb775b"
+    },
+    "diagnosis": {
+      "kind": "playbook",
+      "pin": {
+        "kind": "revision",
+        "playbook": "diagnosis",
+        "digest": "tree1:4496e445f97460ac1f24cf505f9fa529cd24db105383b6648d5597e8503f7e64"
+      },
+      "interface": {
+        "params": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "experiment": {
+              "type": "string",
+              "description": "the failing experiment and the telemetry to diagnose",
+              "default": "{}"
+            }
+          },
+          "required": [],
+          "x-order": [
+            "experiment"
+          ]
+        },
+        "result": [
+          {
+            "field": "confidence",
+            "type": "number"
+          },
+          {
+            "field": "diagnosis",
+            "type": "string"
+          }
+        ],
+        "result_files": [],
+        "graph": {
+          "nodes": [
+            {
+              "id": "diagnose",
+              "label": "diagnose",
+              "status": "pending",
+              "detail": {
+                "kind": "playbook_task",
+                "task_kind": "agent"
+              }
+            }
+          ],
+          "edges": [],
+          "omitted": 0
+        }
+      },
+      "interface_digest": "sha256:476776729a7ad8df43c17d995f847d133c40442abb0d934bec3697fa1cf2de5b"
+    },
     "experiment": {
       "kind": "playbook",
       "pin": {
         "kind": "revision",
         "playbook": "campaign-runner",
-        "digest": "tree1:4fdddf9dcd613e2df188f446f9c434cc75633ec47c3790e50a857bdb9b56d71a"
+        "digest": "tree1:b110793b1efacc8c6cbc8b057fd5aba83e08aa8c4ec19602b90bb20831b32705"
       },
       "interface": {
         "params": {
