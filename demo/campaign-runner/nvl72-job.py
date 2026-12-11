@@ -184,6 +184,15 @@ def submit():
     if not isinstance(overrides, dict):
         raise RuntimeError("experiment.campaign must be a JSON object")
     config.update(overrides)
+    parallel = exp.get("parallel") or {}
+    if isinstance(parallel, dict):
+        if parallel.get("overlay_path"):
+            overlays = config.get("overlays") or []
+            if not overlays:
+                raise RuntimeError("experiment.parallel needs a recipe with an overlay")
+            overlays[0]["path"] = str(parallel["overlay_path"])
+        if parallel.get("base_url"):
+            config["base_url"] = str(parallel["base_url"])
     tuning = exp.get("tuning") or {}
     if not isinstance(tuning, dict):
         raise RuntimeError("experiment.tuning must be a JSON object")

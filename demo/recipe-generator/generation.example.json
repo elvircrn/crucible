@@ -21,6 +21,11 @@
       "tuning": {}
     }
   ],
+  "parallel": {
+    "slots": 4,
+    "overlay": "demo/campaign-runner/manifests/nvl72-rack3-{slot}",
+    "base_url": "http://rg{slot}-pr-campaign-vllm.vllm.svc.cluster.local:8000/v1"
+  },
   "axes": [
     {
       "name": "max_num_batched_tokens",
@@ -40,7 +45,7 @@
   "base_tuning": {},
   "gpu_cost_per_hour": 1.0,
   "noise_samples": 2,
-  "max_parallel": 1,
+  "max_parallel": 4,
   "stop": {
     "patience": 2,
     "min_gain_pct": 1.5,

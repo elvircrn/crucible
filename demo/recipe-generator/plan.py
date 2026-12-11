@@ -45,8 +45,20 @@ def experiment_string(config, proposal):
             "tuning": proposal.get("tuning") or {},
             "gpus": proposal.get("gpus", 1),
             "role": config.get("vllm_role", "decode"),
+            "parallel": proposal.get("parallel"),
         }
     )
+
+
+def parallel_for(config, slot):
+    parallel = config.get("parallel") or {}
+    if "overlay" not in parallel or "base_url" not in parallel:
+        return None
+    return {
+        "slot": slot,
+        "overlay_path": str(parallel["overlay"]).format(slot=slot),
+        "base_url": str(parallel["base_url"]).format(slot=slot),
+    }
 
 
 def plan(config, state):
@@ -62,7 +74,8 @@ def plan(config, state):
     if state["gpu_hours"] >= float(stop.get("gpu_hours_budget", 100.0)):
         return [], f"gpu-hour budget {stop.get('gpu_hours_budget', 100.0)} reached"
 
-    max_parallel = max(1, min(int(config.get("max_parallel", 1)), MAX_FANOUT))
+    slots = max(1, min(int((config.get("parallel") or {}).get("slots", 1)), MAX_FANOUT))
+    max_parallel = max(1, min(int(config.get("max_parallel", 1)), MAX_FANOUT, slots))
     noise_samples = max(1, int(config.get("noise_samples", 1)))
     base_tuning = dict(config.get("base_tuning") or {})
     islands = config.get("islands") or []
@@ -74,21 +87,26 @@ def plan(config, state):
 
     proposals = []
     for island in islands:
-        if baseline_counts.get(island["name"], 0) >= noise_samples:
-            continue
-        tuning = {**base_tuning, **(island.get("tuning") or {})}
-        proposals.append(
-            {
-                "island": island["name"],
-                "tuning": tuning,
-                "gpus": island.get("gpus", 1),
-                "baseline": True,
-                "axis": None,
-                "value": None,
-            }
-        )
+        need = noise_samples - baseline_counts.get(island["name"], 0)
+        for _ in range(max(0, need)):
+            if len(proposals) >= max_parallel:
+                break
+            tuning = {**base_tuning, **(island.get("tuning") or {})}
+            proposals.append(
+                {
+                    "island": island["name"],
+                    "tuning": tuning,
+                    "gpus": island.get("gpus", 1),
+                    "parallel": parallel_for(config, len(proposals)),
+                    "baseline": True,
+                    "axis": None,
+                    "value": None,
+                }
+            )
         if len(proposals) >= max_parallel:
-            return _finish(config, state, proposals, "")
+            break
+    if proposals:
+        return _finish(config, state, proposals, "")
 
     for island in islands:
         points = [
@@ -113,12 +131,12 @@ def plan(config, state):
                         "island": island["name"],
                         "tuning": candidate,
                         "gpus": island.get("gpus", 1),
+                        "parallel": parallel_for(config, len(proposals)),
                         "baseline": False,
                         "axis": axis["name"],
                         "value": value,
                     }
                 )
-                break
             if len(proposals) >= max_parallel:
                 break
         if len(proposals) >= max_parallel:
