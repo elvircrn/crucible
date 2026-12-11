@@ -214,8 +214,10 @@ def submit():
                 dimensions["vllm_build_sha"] = sha
             if digest:
                 dimensions["vllm_artifact"] = digest
+    slot = (exp.get("parallel") or {}).get("slot")
+    suffix = f"-s{slot}" if isinstance(slot, int) and not isinstance(slot, bool) else ""
     config = campaign.validate_config(
-        {**config, "id": f"{config['id']}-{time.strftime('%Y%m%d-%H%M%S')}"}
+        {**config, "id": f"{config['id']}-{time.strftime('%Y%m%d-%H%M%S')}{suffix}"}
     )
     config.setdefault("node_hardware", {})
     config["concurrent_campaigns"] = []
