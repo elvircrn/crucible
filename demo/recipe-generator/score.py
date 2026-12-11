@@ -347,9 +347,13 @@ def main():
             max((point["objective"] for point in state["frontier"].values()), default=0.0)
         )
 
+    tested = any(
+        proposal.get("mode") == "sweep" and not proposal.get("baseline")
+        for proposal in pending
+    )
     if plan.get("stop"):
         stop, reason = True, plan.get("note") or "search exhausted"
-    elif pending and all(proposal.get("baseline") for proposal in pending):
+    elif not tested:
         stop, reason = False, ""
     else:
         stop, reason = should_stop(
