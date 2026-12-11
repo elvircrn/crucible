@@ -6,7 +6,7 @@
       "pin": {
         "kind": "revision",
         "playbook": "campaign-runner",
-        "digest": "tree1:92cde63bc1d5e27656ee40ee599a8f5ca2515b273c14e0fe5109fc38914b381d"
+        "digest": "tree1:80a5b97f3f726be5172bfe78acdd035b8a579f4a9436178aecc2daac14f905b6"
       },
       "interface": {
         "params": {
