@@ -140,6 +140,7 @@ resolve_live_benchmark_source "$NAMESPACE"
 echo "Benchmarking ${SOURCE_KIND} source ${SOURCE_REF} (${SOURCE_COMMIT})"
 
 RUN_TIMESTAMP="$(date -u +%Y%m%d%H%M%S)"
+SUBMIT_SUFFIX="${BENCHMARK_SUBMIT_SUFFIX:-$(printf '%06d' $((RANDOM % 1000000)))}"
 CONCURRENCY_LABEL="$(concurrency_label "${SWEEP_CONCURRENCIES[@]}")"
 CONCURRENCY_ARGS="${SWEEP_CONCURRENCIES[*]}"
 
@@ -206,9 +207,9 @@ else
 fi
 # Kubernetes names are limited to 63 characters; keep this stable for long
 # comma-separated sweeps while retaining the complete run identity in output.
-JOB_NAME="aiperf-${SOURCE_SHORT}-${RUN_TIMESTAMP}"
+JOB_NAME="aiperf-${SOURCE_SHORT}-${RUN_TIMESTAMP}-${SUBMIT_SUFFIX}"
 OUTPUT_PATH="/workload/${OUTPUT_ROOT}/${RUN_ID}"
-ARTIFACT_CONFIGMAP="aiperf-artifacts-${SOURCE_SHORT}-${RUN_TIMESTAMP}"
+ARTIFACT_CONFIGMAP="aiperf-artifacts-${SOURCE_SHORT}-${RUN_TIMESTAMP}-${SUBMIT_SUFFIX}"
 # Campaign submissions stamp their ID on the Job so a cluster-side tail can
 # select this campaign's benchmarks without matching unrelated live runs in
 # the shared namespace; standalone live runs leave the label unset. The Job

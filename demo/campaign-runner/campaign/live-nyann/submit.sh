@@ -69,10 +69,11 @@ kubectl wait -n "$NAMESPACE" \
   --timeout="$READY_TIMEOUT"
 
 RUN_TIMESTAMP="$(date -u +%Y%m%d%H%M%S)"
+SUBMIT_SUFFIX="${BENCHMARK_SUBMIT_SUFFIX:-$(printf '%06d' $((RANDOM % 1000000)))}"
 CONCURRENCY_LABEL="$(concurrency_label "${SWEEP_CONCURRENCIES[@]}")"
-RUN_ID="${LIVE_NYANN_RUN_ID:-nyann-sweep-c${CONCURRENCY_LABEL}-isl${ISL}-osl${OSL}-vllm-${SOURCE_SHORT}-${RUN_TIMESTAMP}}"
-JOB_NAME="nyann-${SOURCE_SHORT}-${RUN_TIMESTAMP}"
-ARTIFACT_CONFIGMAP="nyann-artifacts-${SOURCE_SHORT}-${RUN_TIMESTAMP}"
+RUN_ID="${LIVE_NYANN_RUN_ID:-nyann-sweep-c${CONCURRENCY_LABEL}-isl${ISL}-osl${OSL}-vllm-${SOURCE_SHORT}-${RUN_TIMESTAMP}-${SUBMIT_SUFFIX}}"
+JOB_NAME="nyann-${SOURCE_SHORT}-${RUN_TIMESTAMP}-${SUBMIT_SUFFIX}"
+ARTIFACT_CONFIGMAP="nyann-artifacts-${SOURCE_SHORT}-${RUN_TIMESTAMP}-${SUBMIT_SUFFIX}"
 METRICS_SERVICE_NAME="${JOB_NAME}-metrics"
 # Campaign submissions stamp their ID on the Job so a cluster-side tail can
 # select this campaign's benchmarks without matching unrelated live runs in

@@ -109,6 +109,7 @@ gpu_count() {
 TOTAL_GPU_COUNT="$(gpu_count "$BASE_SELECTOR")"
 
 RUN_TIMESTAMP="$(date -u +%Y%m%d%H%M%S)"
+SUBMIT_SUFFIX="${BENCHMARK_SUBMIT_SUFFIX:-$(printf '%06d' $((RANDOM % 1000000)))}"
 CONCURRENCY_LABEL="$(concurrency_label "${SWEEP_CONCURRENCIES[@]}")"
 TASKS_CSV="$(IFS=,; echo "${TASK_LIST[*]}")"
 TASKS_JSON="["
@@ -238,8 +239,8 @@ roleRef:
                 fi"
 fi
 RUN_ID="${LIVE_LM_EVAL_RUN_ID:-lm-eval-sweep-c${CONCURRENCY_LABEL}-vllm-${SOURCE_SHORT}-${RUN_TIMESTAMP}}"
-JOB_NAME="lm-eval-${SOURCE_SHORT}-${RUN_TIMESTAMP}"
-ARTIFACT_CONFIGMAP="lm-eval-artifacts-${SOURCE_SHORT}-${RUN_TIMESTAMP}"
+JOB_NAME="lm-eval-${SOURCE_SHORT}-${RUN_TIMESTAMP}-${SUBMIT_SUFFIX}"
+ARTIFACT_CONFIGMAP="lm-eval-artifacts-${SOURCE_SHORT}-${RUN_TIMESTAMP}-${SUBMIT_SUFFIX}"
 # Campaign submissions stamp their ID on the Job so a cluster-side tail can
 # select this campaign's benchmarks without matching unrelated live runs in
 # the shared namespace; standalone live runs leave the label unset. The Job
