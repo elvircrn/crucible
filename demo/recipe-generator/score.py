@@ -167,10 +167,11 @@ def main():
     results = [] if outputs is not None else results_from_document(doc.get("experiment"))
     pending = state.get("pending") or []
     ingest(state, config, pending, outputs, results)
-    state["iterations"] = int(state.get("iterations", 0)) + 1
-    state["history"].append(
-        max((point["objective"] for point in state["frontier"].values()), default=0.0)
-    )
+    if pending:
+        state["iterations"] = int(state.get("iterations", 0)) + 1
+        state["history"].append(
+            max((point["objective"] for point in state["frontier"].values()), default=0.0)
+        )
 
     if plan.get("stop"):
         stop, reason = True, plan.get("note") or "search exhausted"
