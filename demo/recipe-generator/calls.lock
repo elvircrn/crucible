@@ -6,7 +6,7 @@
       "pin": {
         "kind": "revision",
         "playbook": "campaign-runner",
-        "digest": "tree1:ffc2d81bef519b780b6d9fb05ffb8eab04d9d454bc82a65b0f546335b49e3a5f"
+        "digest": "tree1:7a2db309726ce676047c21ba58b1cda188eef9e0cf5a92df38d6c6c253ada03d"
       },
       "interface": {
         "params": {
@@ -105,6 +105,14 @@
             "type": "string"
           },
           {
+            "field": "evals",
+            "type": "list"
+          },
+          {
+            "field": "gpu_hours",
+            "type": "number"
+          },
+          {
             "field": "measurements",
             "type": "list"
           },
@@ -181,7 +189,7 @@
           "omitted": 0
         }
       },
-      "interface_digest": "sha256:de8876ac984c5aaec048028506446fc88c2dbf39f8c5162c2e91cc1d9c8958a6"
+      "interface_digest": "sha256:05f4b1afc7e61f7336a5e7a092fbee0fea49d31b7af01f5e36ac34be5b7a0dd8"
     }
   }
 }
