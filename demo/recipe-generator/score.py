@@ -4,12 +4,52 @@ import json
 import os
 import statistics
 import sys
+import urllib.request
 from pathlib import Path
 
-from policy import candidate_key, clears_noise, eval_passes, noise_floor, score, should_stop
+from policy import (
+    candidate_key,
+    clears_noise,
+    eval_passes,
+    noise_floor,
+    score,
+    should_stop,
+    telemetry_ok,
+)
 from state import read_state, write_state
 
 MAX_EXPERIMENTS = 200
+SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
+
+
+def stop_schedule(schedule_id):
+    if not schedule_id:
+        return
+    namespace = (SA / "namespace").read_text().strip()
+    url = f"http://elvir-crucible-ht-api.{namespace}.svc:8080/api/schedules/{schedule_id}"
+    try:
+        with urllib.request.urlopen(url, timeout=10) as response:
+            current = json.loads(response.read())
+        body = {
+            "playbook": current["playbook"],
+            "target_kind": current["target_kind"],
+            "params": current.get("params") or {},
+            "max_cost": current["max_cost"],
+            "max_time": current["max_time"],
+            "cron_expr": current["cron_expr"],
+            "tz": current.get("tz") or "UTC",
+            "schema_digest": current.get("schema_digest"),
+            "enabled": False,
+        }
+        request = urllib.request.Request(
+            url,
+            data=json.dumps(body).encode(),
+            method="PUT",
+            headers={"Content-Type": "application/json"},
+        )
+        urllib.request.urlopen(request, timeout=10)
+    except (OSError, ValueError, KeyError) as error:
+        print(f"warning: could not disable schedule {schedule_id}: {error}", file=sys.stderr)
 
 
 def document():
@@ -81,7 +121,12 @@ def ingest(state, config, pending, outputs, results):
             measurements = result.get("measurements") or []
             status = result.get("status") or ""
             evals = result.get("evals") or []
-        eligible = status == "completed" and eval_passes(evals, config) and bool(measurements)
+        eligible = (
+            status == "completed"
+            and eval_passes(evals, config)
+            and telemetry_ok(measurements)
+            and bool(measurements)
+        )
         tuning = proposal.get("tuning") or {}
         island = proposal.get("island", "")
         gpus = int(proposal.get("gpus") or 1)
@@ -271,6 +316,8 @@ def main():
             }
         )
     )
+    if stop:
+        stop_schedule(str(params.get("schedule") or ""))
 
 
 if __name__ == "__main__":

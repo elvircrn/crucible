@@ -50,6 +50,16 @@ def eval_passes(evals, config):
     return True
 
 
+def telemetry_ok(measurements):
+    for row in measurements or []:
+        errors = (row.get("telemetry") or {}).get("error_request_count")
+        if isinstance(errors, dict):
+            errors = errors.get("avg", errors.get("total"))
+        if isinstance(errors, (int, float)) and not isinstance(errors, bool) and errors > 0:
+            return False
+    return True
+
+
 def score(measurements, tuning, slo, *, gpus, gpu_cost, eligible=True, noise=None, reference=None):
     throughput = goodput(measurements, slo)
     gpu_dollars = max(gpus, 1) * max(gpu_cost, 0.0)

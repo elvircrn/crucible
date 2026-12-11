@@ -11,6 +11,11 @@ params = {
         "default": "campaign/examples/campaign.nvl72-pr-rack3.json",
         "doc": "the campaign-runner recipe every experiment launches",
     },
+    "schedule": {
+        "type": "string",
+        "default": "",
+        "doc": "the schedule id to disable once the search stops",
+    },
 }
 
 plan = command(
