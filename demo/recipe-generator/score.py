@@ -349,6 +349,8 @@ def main():
 
     if plan.get("stop"):
         stop, reason = True, plan.get("note") or "search exhausted"
+    elif pending and all(proposal.get("baseline") for proposal in pending):
+        stop, reason = False, ""
     else:
         stop, reason = should_stop(
             state["history"],
