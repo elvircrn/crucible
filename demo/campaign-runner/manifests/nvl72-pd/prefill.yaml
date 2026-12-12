@@ -119,12 +119,12 @@ spec:
           readinessProbe:
             httpGet:
               path: /v1/models
-              port: modelserver
+              port: vllm
             periodSeconds: 5
           startupProbe:
             httpGet:
               path: /v1/models
-              port: modelserver
+              port: vllm
             periodSeconds: 10
             failureThreshold: 120
           securityContext:
