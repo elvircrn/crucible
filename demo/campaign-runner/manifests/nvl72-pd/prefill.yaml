@@ -4,6 +4,7 @@ metadata:
   name: pd-prefill
   labels:
     llm-d.ai/guide: pd-rollout
+    llm-d.ai/model: Qwen3-30B-A3B
     llm-d.ai/role: prefill
     llm-d.ai/inference-serving: "true"
 spec:
@@ -16,6 +17,7 @@ spec:
     metadata:
       labels:
         llm-d.ai/guide: pd-rollout
+        llm-d.ai/model: Qwen3-30B-A3B
         llm-d.ai/role: prefill
         llm-d.ai/inference-serving: "true"
     spec:
