@@ -70,7 +70,7 @@ spec:
             - "--block-size"
             - "16"
             - "--kv-transfer-config"
-            - '{"kv_connector":"NixlConnector","kv_role":"kv_both"}'
+            - '{"kv_connector":"NixlConnector","kv_role":"kv_producer"}'
             - "--no-disable-hybrid-kv-cache-manager"
           env:
             - name: USER
@@ -79,6 +79,20 @@ spec:
               value: "120"
             - name: PYTHONPATH
               value: /src
+            - name: UCX_TLS
+              value: cuda_copy,cuda_ipc,tcp
+            - name: UCX_CUDA_IPC_ENABLE_MNNVL
+              value: "1"
+            - name: UCX_MEMTYPE_CACHE
+              value: "0"
+            - name: UCX_MEMTYPE_REG_WHOLE
+              value: "0"
+            - name: UCX_RNDV_PIPELINE_ERROR_HANDLING
+              value: "1"
+            - name: NIXL_UCX_SGL_ENABLE
+              value: "1"
+            - name: UCX_LOG_LEVEL
+              value: info
             - name: VLLM_NIXL_SIDE_CHANNEL_HOST
               valueFrom:
                 fieldRef:
@@ -115,14 +129,14 @@ spec:
             failureThreshold: 120
           securityContext:
             capabilities:
-              add: ["IPC_LOCK"]
+              add: ["IPC_LOCK", "SYS_RAWIO"]
+            runAsUser: 0
+            runAsGroup: 0
           volumeMounts:
             - name: src
               mountPath: /src
             - name: shm
               mountPath: /dev/shm
-            - name: infiniband
-              mountPath: /dev/infiniband
       volumes:
         - name: src
           emptyDir:
@@ -134,7 +148,3 @@ spec:
         - name: artifact-config
           configMap:
             name: vllm-pr-artifact
-        - name: infiniband
-          hostPath:
-            path: /dev/infiniband
-            type: Directory
