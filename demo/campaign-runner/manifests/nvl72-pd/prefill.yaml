@@ -21,6 +21,7 @@ spec:
     spec:
       nodeSelector:
         crucible.ai/recipe-generation: "true"
+        oci.oraclecloud.com/rack-name: oci-bth-aiaccelerator-prd005-hpc-rack-3
       tolerations:
         - key: crucible.ai/recipe-generation
           operator: Equal
@@ -112,11 +113,16 @@ spec:
               port: modelserver
             periodSeconds: 10
             failureThreshold: 120
+          securityContext:
+            capabilities:
+              add: ["IPC_LOCK"]
           volumeMounts:
             - name: src
               mountPath: /src
             - name: shm
               mountPath: /dev/shm
+            - name: infiniband
+              mountPath: /dev/infiniband
       volumes:
         - name: src
           emptyDir:
@@ -128,3 +134,7 @@ spec:
         - name: artifact-config
           configMap:
             name: vllm-pr-artifact
+        - name: infiniband
+          hostPath:
+            path: /dev/infiniband
+            type: Directory
