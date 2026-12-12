@@ -116,7 +116,7 @@
       "pin": {
         "kind": "revision",
         "playbook": "campaign-runner",
-        "digest": "tree1:6984e5cf5c56219b792dc84c867cdbc925f52564cbce16eca6835db9e8ccb229"
+        "digest": "tree1:dcbc8818f5c7298195ea125b3e56723e4e0677290c041768de1452558d75fe8e"
       },
       "interface": {
         "params": {
@@ -237,6 +237,10 @@
           {
             "field": "summary_path",
             "type": "string"
+          },
+          {
+            "field": "vllm",
+            "type": "object"
           }
         ],
         "result_files": [
@@ -299,7 +303,201 @@
           "omitted": 0
         }
       },
-      "interface_digest": "sha256:05f4b1afc7e61f7336a5e7a092fbee0fea49d31b7af01f5e36ac34be5b7a0dd8"
+      "interface_digest": "sha256:5a3ef7aaf3a050e963e95842c0e668fe9c2a905273bc8040f517b635e4336f09"
+    },
+    "validate": {
+      "kind": "playbook",
+      "pin": {
+        "kind": "revision",
+        "playbook": "campaign-runner",
+        "digest": "tree1:dcbc8818f5c7298195ea125b3e56723e4e0677290c041768de1452558d75fe8e"
+      },
+      "interface": {
+        "params": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "config": {
+              "type": "string",
+              "description": "the campaign recipe inside the workspace",
+              "default": "campaign/examples/campaign.nvl72-smoke.json"
+            },
+            "dataset": {
+              "type": "string",
+              "description": "the aiperf public dataset; the served model's context must admit its traces",
+              "default": "sharegpt"
+            },
+            "min_duration": {
+              "type": "string",
+              "description": "the shortest aiperf sample the runner accepts; lower it only for smoke runs",
+              "default": "300"
+            },
+            "vllm_ref": {
+              "type": "string",
+              "description": "the vllm ref to build through buildit; empty uses the recipe's vllm_image",
+              "default": ""
+            },
+            "vllm_repo": {
+              "type": "string",
+              "description": "the git URL vllm_ref lives in: upstream or a fork",
+              "default": "https://github.com/vllm-project/vllm.git"
+            },
+            "base_image": {
+              "type": "string",
+              "description": "the compiled vLLM tree the build layers on",
+              "default": "elvir-buildit-registry.vllm.svc:5000/buildit:loop-ee6b0d0d95a816bf-buildit-0c9bfabb5745ae02"
+            },
+            "base_sha": {
+              "type": "string",
+              "description": "the commit the base image was built from",
+              "default": "2f459ea8c1355bcb8428dc7544d87700c2cb3fde"
+            },
+            "mode": {
+              "type": "string",
+              "description": "build: recompile the diff on the base; image: full-tree layer; layer: apply the diff in the base",
+              "default": "build"
+            },
+            "arch_list": {
+              "type": "string",
+              "description": "TORCH_CUDA_ARCH_LIST for the compile; it must match the base image's",
+              "default": "10.0"
+            },
+            "max_jobs": {
+              "type": "integer",
+              "description": "compile parallelism",
+              "default": 24,
+              "minimum": 1.0,
+              "maximum": 96.0
+            },
+            "build_timeout": {
+              "type": "integer",
+              "description": "buildit build timeout in seconds",
+              "default": 3600,
+              "minimum": 300.0,
+              "maximum": 7200.0
+            },
+            "experiment": {
+              "type": "string",
+              "description": "a JSON object of build and overlay overrides for one mapped experiment",
+              "default": "{}"
+            }
+          },
+          "required": [],
+          "x-order": [
+            "config",
+            "dataset",
+            "min_duration",
+            "vllm_ref",
+            "vllm_repo",
+            "base_image",
+            "base_sha",
+            "mode",
+            "arch_list",
+            "max_jobs",
+            "build_timeout",
+            "experiment"
+          ]
+        },
+        "result": [
+          {
+            "field": "bytes",
+            "type": "integer"
+          },
+          {
+            "field": "campaign_id",
+            "type": "string"
+          },
+          {
+            "field": "evals",
+            "type": "list"
+          },
+          {
+            "field": "gpu_hours",
+            "type": "number"
+          },
+          {
+            "field": "measurements",
+            "type": "list"
+          },
+          {
+            "field": "report_path",
+            "type": "string"
+          },
+          {
+            "field": "status",
+            "type": "string"
+          },
+          {
+            "field": "summary_path",
+            "type": "string"
+          },
+          {
+            "field": "vllm",
+            "type": "object"
+          }
+        ],
+        "result_files": [
+          "report.html",
+          "summary.json"
+        ],
+        "graph": {
+          "nodes": [
+            {
+              "id": "build",
+              "label": "build",
+              "status": "pending",
+              "detail": {
+                "kind": "playbook_task",
+                "task_kind": "command"
+              }
+            },
+            {
+              "id": "submit",
+              "label": "submit",
+              "status": "pending",
+              "detail": {
+                "kind": "playbook_task",
+                "task_kind": "command"
+              }
+            },
+            {
+              "id": "watch",
+              "label": "watch",
+              "status": "pending",
+              "detail": {
+                "kind": "playbook_task",
+                "task_kind": "command"
+              }
+            },
+            {
+              "id": "report",
+              "label": "report",
+              "status": "pending",
+              "detail": {
+                "kind": "playbook_task",
+                "task_kind": "command"
+              }
+            }
+          ],
+          "edges": [
+            {
+              "from": "build",
+              "to": "submit"
+            },
+            {
+              "from": "submit",
+              "to": "watch"
+            },
+            {
+              "from": "watch",
+              "to": "report"
+            }
+          ],
+          "omitted": 0
+        }
+      },
+      "interface_digest": "sha256:5a3ef7aaf3a050e963e95842c0e668fe9c2a905273bc8040f517b635e4336f09"
     }
   }
 }
