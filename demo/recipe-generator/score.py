@@ -219,11 +219,12 @@ def ingest(state, config, pending, outputs, results):
                     }
         candidate = candidate_key(island, workload, tuning)
         if mode == "validate":
-            state.setdefault("validated", {})[candidate] = {
-                "evals": evals,
-                "status": status,
-                "eligible": eligible and eval_passes(evals, config),
-            }
+            if status == "completed":
+                state.setdefault("validated", {})[candidate] = {
+                    "evals": evals,
+                    "status": status,
+                    "eligible": eligible and eval_passes(evals, config),
+                }
         elif mode == "screen":
             if eligible:
                 state["screens"][candidate] = {

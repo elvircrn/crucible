@@ -49,7 +49,7 @@ validate = call(
     over = each(plan.validations, max = 2),
     when = plan.validate,
     required = False,
-    budget = budget(wall_clock = "2h"),
+    budget = budget(wall_clock = "4h"),
 )
 
 experiment = call(
