@@ -1,0 +1,132 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pd-prefill
+  labels:
+    llm-d.ai/guide: pd-rollout
+    llm-d.ai/role: prefill
+    llm-d.ai/inference-serving: "true"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      llm-d.ai/guide: pd-rollout
+      llm-d.ai/role: prefill
+  template:
+    metadata:
+      labels:
+        llm-d.ai/guide: pd-rollout
+        llm-d.ai/role: prefill
+        llm-d.ai/inference-serving: "true"
+    spec:
+      nodeSelector:
+        crucible.ai/recipe-generation: "true"
+      tolerations:
+        - key: crucible.ai/recipe-generation
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  llm-d.ai/guide: pd-rollout
+              topologyKey: kubernetes.io/hostname
+      initContainers:
+        - name: fetch-vllm
+          image: quay.io/buildah/stable:latest
+          command:
+            - /bin/bash
+            - -ceu
+          args:
+            - |
+              url=$(cat /artifact-config/url)
+              mkdir -p /src
+              curl -sf "$url" | tar -xf - -C /src
+          volumeMounts:
+            - name: src
+              mountPath: /src
+            - name: artifact-config
+              mountPath: /artifact-config
+              readOnly: true
+      containers:
+        - name: modelserver
+          image: docker.io/vllm/vllm-openai:v0.34.0@sha256:e40eb98263fa13418dda684147d73e8ec4a2b0e056a37e955dc189cd1b11dd16
+          command: ["vllm", "serve"]
+          args:
+            - "Qwen/Qwen3-30B-A3B-FP8"
+            - "--served-model-name"
+            - "Qwen3-30B-A3B"
+            - "--port"
+            - "8000"
+            - "--max-model-len"
+            - "32768"
+            - "--gpu-memory-utilization"
+            - "0.85"
+            - "--tensor-parallel-size"
+            - "1"
+            - "--block-size"
+            - "16"
+            - "--kv-transfer-config"
+            - '{"kv_connector":"NixlConnector","kv_role":"kv_both"}'
+            - "--no-disable-hybrid-kv-cache-manager"
+          env:
+            - name: USER
+              value: llm-d
+            - name: VLLM_HTTP_TIMEOUT_KEEP_ALIVE
+              value: "120"
+            - name: PYTHONPATH
+              value: /src
+            - name: VLLM_NIXL_SIDE_CHANNEL_HOST
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: llm-d-hf-token
+                  key: HF_TOKEN
+                  optional: true
+          ports:
+            - name: modelserver
+              containerPort: 8000
+            - name: nixl
+              containerPort: 5600
+          resources:
+            requests:
+              cpu: "8"
+              memory: 64Gi
+              nvidia.com/gpu: "1"
+              rdma/ib: "1"
+            limits:
+              memory: 64Gi
+              nvidia.com/gpu: "1"
+              rdma/ib: "1"
+          readinessProbe:
+            httpGet:
+              path: /v1/models
+              port: modelserver
+            periodSeconds: 5
+          startupProbe:
+            httpGet:
+              path: /v1/models
+              port: modelserver
+            periodSeconds: 10
+            failureThreshold: 120
+          volumeMounts:
+            - name: src
+              mountPath: /src
+            - name: shm
+              mountPath: /dev/shm
+      volumes:
+        - name: src
+          emptyDir:
+            sizeLimit: 6Gi
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Gi
+        - name: artifact-config
+          configMap:
+            name: vllm-pr-artifact

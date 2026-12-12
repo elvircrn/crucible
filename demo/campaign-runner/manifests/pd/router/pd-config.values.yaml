@@ -1,0 +1,47 @@
+## P/D EPP plugin config, from guides/pd-disaggregation/router/pd-disaggregation.values.yaml (llm-d
+## v0.8.1). The disagg-profile-handler splits scheduling into a prefill profile + a decode profile;
+## prefill-filter/decode-filter restrict each to its role pool. CRITICAL for the M1 baseline: there is
+## NO config-hash filter here, so prefill and decode are chosen INDEPENDENTLY by load and a genA-prefill
+## can be paired with a genB-decode (incompatible block-size) -> NIXL handshake fails closed. Adding the
+## rollout-protection filter is exactly the agent's M2 job.
+router:
+  extraServicePorts:
+    - { name: http, port: 80, protocol: TCP, targetPort: 8081 }
+  epp:
+    pluginsConfigFile: "pd-config.yaml"
+    pluginsCustomConfig:
+      pd-config.yaml: |
+        apiVersion: llm-d.ai/v1alpha1
+        kind: EndpointPickerConfig
+        plugins:
+        - type: disagg-headers-handler
+        - type: always-disagg-pd-decider
+        - type: disagg-profile-handler
+          parameters:
+            deciderPluginName: always-disagg-pd-decider
+        - type: prefill-filter
+        - type: decode-filter
+        - type: prefix-cache-scorer
+        - type: queue-scorer
+        - type: kv-cache-utilization-scorer
+        - type: active-request-scorer
+        schedulingProfiles:
+        - name: prefill
+          plugins:
+          - pluginRef: prefill-filter
+          - pluginRef: prefix-cache-scorer
+            weight: 3
+          - pluginRef: queue-scorer
+            weight: 2
+          - pluginRef: kv-cache-utilization-scorer
+            weight: 2
+        - name: decode
+          plugins:
+          - pluginRef: decode-filter
+          - pluginRef: active-request-scorer
+            weight: 2
+          - pluginRef: prefix-cache-scorer
+            weight: 3
+  modelServers:
+    matchLabels:
+      llm-d.ai/guide: "pd-rollout"

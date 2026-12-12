@@ -1,0 +1,49 @@
+{
+  "id": "nvl72-pd",
+  "namespace": "vllm",
+  "deployment": "managed",
+  "source": {
+    "repo": "https://github.com/elvircrn/crucible.git",
+    "ref": "vllm-demo-graph"
+  },
+  "vllm_image": "docker.io/vllm/vllm-openai:v0.34.0@sha256:e40eb98263fa13418dda684147d73e8ec4a2b0e056a37e955dc189cd1b11dd16",
+  "results_pvc": "lustre-pvc-vllm",
+  "runner_image": "quay.io/rh-ee-ecrncevi/campaign-orchestrator:arm64",
+  "admission": "direct",
+  "job_node_selector": {
+    "oci.oraclecloud.com/rack-name": "oci-bth-aiaccelerator-prd005-hpc-rack-3"
+  },
+  "rollout_timeout_seconds": 2400,
+  "admission_timeout_seconds": 1800,
+  "cleanup_timeout_seconds": 600,
+  "continue_on_failure": false,
+  "overlays": [
+    {
+      "name": "pd",
+      "path": "demo/campaign-runner/manifests/nvl72-pd-0",
+      "model_label": "Qwen3-30B-A3B",
+      "pod_selector": "llm-d.ai/guide=pd-rollout",
+      "expected_pods": 2
+    }
+  ],
+  "router": {
+    "chart": "oci://ghcr.io/llm-d/charts/llm-d-router-standalone",
+    "version": "v0.9.0",
+    "values": [
+      "demo/campaign-runner/manifests/pd/router/base.values.yaml",
+      "demo/campaign-runner/manifests/pd/router/pd-config.values.yaml"
+    ]
+  },
+  "benchmarks": [
+    {
+      "tool": "nyann",
+      "concurrencies": [
+        8
+      ],
+      "duration_seconds": 20,
+      "isl": 1024,
+      "osl": 512,
+      "warmup_seconds": 20
+    }
+  ]
+}

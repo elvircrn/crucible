@@ -36,6 +36,11 @@ ISLANDS = {
         "http://so{slot}-pr-campaign-vllm.vllm.svc.cluster.local:8000/v1",
         2,
     ),
+    "pd": (
+        "demo/campaign-runner/manifests/nvl72-pd-{slot}",
+        "",
+        2,
+    ),
 }
 
 sys.path.insert(0, str(PACK / "vendor"))
@@ -188,15 +193,15 @@ def write_state(state):
     STATE.write_text(json.dumps(state, indent=2) + "\n")
 
 
-def recipe_config():
-    recipe = param("config", "campaign/examples/campaign.nvl72-smoke.json")
+def recipe_config(recipe=None):
+    recipe = recipe or param("config", "campaign/examples/campaign.nvl72-smoke.json")
     decode_fonts()
     return campaign.load_config(WORKSPACE / recipe)
 
 
 def submit():
-    config = recipe_config()
     exp = experiment()
+    config = recipe_config(exp.get("rc"))
     overrides = exp.get("campaign") or {}
     if not isinstance(overrides, dict):
         raise RuntimeError("experiment.campaign must be a JSON object")
@@ -210,7 +215,10 @@ def submit():
             raise RuntimeError("experiment.island needs a recipe with an overlay")
         overlays[0]["path"] = overlay_template.format(slot=slot)
         overlays[0]["expected_pods"] = pods
-        config["base_url"] = base_template.format(slot=slot)
+        if base_template:
+            config["base_url"] = base_template.format(slot=slot)
+        else:
+            config.pop("base_url", None)
     workload = exp.get("w") or {}
     if isinstance(workload, dict) and workload:
         isl = int(workload.get("i", 1024))
