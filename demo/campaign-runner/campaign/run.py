@@ -4522,6 +4522,12 @@ def render_router(source_root: Path, config: dict[str, Any]) -> str:
             stripped.append(f"{item['kind']}/{item['metadata'].get('name')}")
             continue
         item["metadata"].setdefault("namespace", config["namespace"])
+        if item["kind"] == "InferencePool":
+            spec = item.get("spec")
+            if isinstance(spec, dict):
+                # Older GAIE CRDs reject the chart's appProtocol under strict
+                # decoding; HTTP pools do not need it.
+                spec.pop("appProtocol", None)
         kept.append(item)
     if not kept:
         raise RuntimeError("router chart rendered no namespaced resources")
