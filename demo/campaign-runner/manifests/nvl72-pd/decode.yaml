@@ -54,11 +54,14 @@ spec:
               mountPath: /artifact-config
               readOnly: true
         - name: routing-proxy
-          image: ghcr.io/llm-d/llm-d-router-disagg-sidecar:v0.9.0
+          image: quay.io/rh-ee-ecrncevi/llm-d:sidecar-d33b997b
           args:
             - "--port=8000"
-            - "--vllm-port=8200"
+            - "--model-server-port=8200"
+            - "--data-parallel-size=1"
             - "--kv-connector=nixlv2"
+            - "--enable-p2p-pull"
+            - "--prefill-max-retries=3"
             - "--zap-log-level=1"
             - "--secure-proxy=false"
           ports:
@@ -87,7 +90,7 @@ spec:
             - "--block-size"
             - "16"
             - "--kv-transfer-config"
-            - '{"kv_connector":"NixlConnector","kv_role":"kv_consumer"}'
+            - '{"kv_connector":"NixlConnector","kv_role":"kv_consumer","kv_load_failure_policy":"fail","kv_buffer_device":"cuda","kv_connector_extra_config":{"transfer_mode":"push","backends":["UCX"],"enforce_handshake_compat":false,"kv_lease_duration":900,"push_registration_timeout":900}}'
             - "--no-disable-hybrid-kv-cache-manager"
           env:
             - name: USER
