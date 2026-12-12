@@ -465,7 +465,7 @@ def write_summary(namespace, config, campaign_id, gpus):
     data = fetch_pvc_bytes(
         namespace,
         config,
-        f"campaign-summary-{campaign_id}"[:63],
+        f"campaign-summary-{campaign_id}"[:63].rstrip("-."),
         f"/workload/campaigns/{campaign_id}/summary.json",
         300,
     )
@@ -489,11 +489,11 @@ def report():
     namespace = state["namespace"]
     campaign_id = state["campaign_id"]
     gpus = experiment_gpus(state.get("experiment") or {})
-    name = f"campaign-dl-{campaign_id}"[:63]
+    name = f"campaign-dl-{campaign_id}"[:63].rstrip("-.")
     page = fetch_pvc_bytes(
         namespace,
         config,
-        f"campaign-fetch-{campaign_id}"[:63],
+        f"campaign-fetch-{campaign_id}"[:63].rstrip("-."),
         f"/workload/campaigns/{campaign_id}/index.html",
         180,
     )
@@ -591,7 +591,7 @@ def report():
     page = fetch_pvc_bytes(
         namespace,
         config,
-        f"campaign-fetch-{campaign_id}"[:63],
+        f"campaign-fetch-{campaign_id}"[:63].rstrip("-."),
         "/workload/report.html",
         900,
     )
