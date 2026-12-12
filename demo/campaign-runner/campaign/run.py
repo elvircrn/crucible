@@ -1208,10 +1208,10 @@ def build_commit(namespace: str, ref_configmap: str = "vllm-build-ref") -> str |
 
 def worker_pods(documents: list[Any]):
     """Yield (role, pod spec, serving container name) per serving Pod template:
-    DisaggregatedSet roles by their role name, bare LeaderWorkerSets and
-    StatefulSets by their pods' llm-d.ai/role label (the label every runtime
-    path selects on), falling back to the object name when the overlay labels
-    no role. An RHOAI LLMInferenceService template carries no labels and names
+    DisaggregatedSet roles by their role name, bare LeaderWorkerSets,
+    Deployments and StatefulSets by their pods' llm-d.ai/role label (the label
+    every runtime path selects on), falling back to the object name when the
+    overlay labels no role. An RHOAI LLMInferenceService template carries no labels and names
     its serving container "main"; the operator injects the vllm serve command
     into exactly that container."""
     for item in documents:
@@ -1225,7 +1225,7 @@ def worker_pods(documents: list[Any]):
         elif item.get("kind") == "DisaggregatedSet":
             roles = [(role.get("name", ""), role.get("spec", {})) for role in item.get("spec", {}).get("roles", [])
                      if isinstance(role, dict)]
-        elif item.get("kind") == "StatefulSet":
+        elif item.get("kind") in {"Deployment", "StatefulSet"}:
             template = item.get("spec", {}).get("template", {})
             label = template.get("metadata", {}).get("labels", {}).get("llm-d.ai/role")
             pod = template.get("spec")
