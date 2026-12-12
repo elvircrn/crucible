@@ -356,7 +356,11 @@ def main():
     if state is None:
         sys.exit(f"no generation state for {name}; run the plan first")
     plan = doc.get("plan") or {}
-    if not plan.get("more", True) and not plan.get("stop", False):
+    if (
+        not plan.get("more", True)
+        and not plan.get("stop", False)
+        and not plan.get("validate", False)
+    ):
         write_recipe(name, config, state)
         print(
             json.dumps(
