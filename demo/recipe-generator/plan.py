@@ -125,13 +125,21 @@ def plan(config, state):
             return [], [], "a round is already in flight"
         state["pending"] = []
     stop = config.get("stop") or {}
-    if state["iterations"] >= int(stop.get("max_iterations", 10)):
-        return [], [], f"iteration cap {stop.get('max_iterations', 10)} reached"
-    if state["gpu_hours"] >= float(stop.get("gpu_hours_budget", 100.0)):
-        return [], [], f"gpu-hour budget {stop.get('gpu_hours_budget', 100.0)} reached"
-
     islands = [island for island in config.get("islands") or [] if island.get("slots")]
     workloads = config.get("workloads") or []
+    capped = None
+    if state["iterations"] >= int(stop.get("max_iterations", 10)):
+        capped = f"iteration cap {stop.get('max_iterations', 10)} reached"
+    elif state["gpu_hours"] >= float(stop.get("gpu_hours_budget", 100.0)):
+        capped = f"gpu-hour budget {stop.get('gpu_hours_budget', 100.0)} reached"
+    if capped:
+        validations = validation_proposals(config, state, islands)
+        if validations:
+            state["pending"] = validations
+            state["pending_at"] = time.time()
+            write_state(config["name"], state)
+            return [], [proposal["instance"] for proposal in validations], capped
+        return [], [], capped
     budget = max(1, int((config.get("parallel") or {}).get("gpus", 1)))
     noise_samples = max(1, int(config.get("noise_samples", 1)))
     base_tuning = dict(config.get("base_tuning") or {})
