@@ -385,7 +385,15 @@ def main():
         proposal.get("mode") == "sweep" and not proposal.get("baseline")
         for proposal in pending
     )
-    if plan.get("stop"):
+    eval_tasks = (config.get("eval") or {}).get("tasks") or []
+    unvalidated = bool(eval_tasks) and any(
+        candidate_key(point["island"], point["workload"], point["tuning"])
+        not in (state.get("validated") or {})
+        for point in state["frontier"].values()
+    )
+    if unvalidated:
+        stop, reason = False, "awaiting eval validation"
+    elif plan.get("stop"):
         stop, reason = True, plan.get("note") or "search exhausted"
     elif not tested:
         stop, reason = False, ""
