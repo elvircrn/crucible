@@ -15,6 +15,7 @@ from policy import (
     score,
     should_stop,
     telemetry_ok,
+    vllm_ok,
 )
 from state import read_state, write_state
 
@@ -42,10 +43,12 @@ def result_value(result):
 
 
 def instance_outputs(document):
-    raw = document.get("experiment")
-    if isinstance(raw, dict) and isinstance(raw.get("outputs"), dict):
-        return raw["outputs"]
-    return None
+    merged = {}
+    for name in ("experiment", "validate"):
+        raw = document.get(name)
+        if isinstance(raw, dict) and isinstance(raw.get("outputs"), dict):
+            merged.update(raw["outputs"])
+    return merged or None
 
 
 def results_from_document(raw):
@@ -70,6 +73,18 @@ def measured_gpu_hours(result, config):
     return float(config.get("gpu_hours_per_campaign", 1.0))
 
 
+def serve_args(tuning):
+    args = []
+    for name, value in tuning.items():
+        flag = "--" + str(name).replace("_", "-")
+        if isinstance(value, bool):
+            if value:
+                args.append(flag)
+            continue
+        args.append(f"{flag}={value}")
+    return args
+
+
 def write_recipe(name, config, state):
     recipe = {
         "generation": name,
@@ -83,6 +98,11 @@ def write_recipe(name, config, state):
                 "objective": point["objective"],
                 "goodput": point["goodput"],
                 "clears_noise": point["clears_noise"],
+                "serve_args": serve_args(point["tuning"]),
+                "validated": candidate_key(
+                    point["island"], point["workload"], point["tuning"]
+                )
+                in (state.get("validated") or {}),
             }
             for point in state["frontier"].values()
         ],
@@ -146,10 +166,14 @@ def ingest(state, config, pending, outputs, results):
             measurements = result.get("measurements") or []
             status = result.get("status") or ""
             evals = result.get("evals") or []
+        mode = proposal.get("mode") or "sweep"
+        vllm = (result or {}).get("vllm") or {}
+        eval_ok = eval_passes(evals, config) if mode == "validate" else True
         eligible = (
             status == "completed"
-            and eval_passes(evals, config)
+            and eval_ok
             and telemetry_ok(measurements)
+            and vllm_ok(vllm)
             and bool(measurements)
         )
         tuning = proposal.get("tuning") or {}
@@ -194,7 +218,13 @@ def ingest(state, config, pending, outputs, results):
                         "clears_noise": point["clears_noise"],
                     }
         candidate = candidate_key(island, workload, tuning)
-        if mode == "screen":
+        if mode == "validate":
+            state.setdefault("validated", {})[candidate] = {
+                "evals": evals,
+                "status": status,
+                "eligible": eligible and eval_passes(evals, config),
+            }
+        elif mode == "screen":
             if eligible:
                 state["screens"][candidate] = {
                     "objectives": {name: point["objective"] for name, point in per_slo.items()}
@@ -241,6 +271,7 @@ def ingest(state, config, pending, outputs, results):
                 "eligible": eligible,
                 "measurements": measurements,
                 "evals": evals,
+                "vllm": vllm,
                 "points": points,
                 "status": status,
                 "gpu_hours": hours,

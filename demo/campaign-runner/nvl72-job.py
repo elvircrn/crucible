@@ -11,6 +11,7 @@ import ssl
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -20,6 +21,9 @@ WORKSPACE = Path.cwd()
 STATE = WORKSPACE / ".campaign-state.json"
 SERVICE_ACCOUNT = "benchmark-campaign"
 SA_DIR = Path("/var/run/secrets/kubernetes.io/serviceaccount")
+PROMETHEUS_URL = os.environ.get(
+    "PROMETHEUS_URL", "http://prometheus-server.vllm.svc:80"
+)
 
 ISLANDS = {
     "colocated": (
@@ -412,6 +416,51 @@ def campaign_gpu_hours(summary, gpus):
     return round(seconds / 3600.0 * gpus, 4)
 
 
+def prometheus_value(query, at):
+    url = f"{PROMETHEUS_URL}/api/v1/query?query={urllib.parse.quote(query)}&time={at:.0f}"
+    try:
+        with urllib.request.urlopen(url, timeout=10) as response:
+            payload = json.load(response)
+    except (OSError, ValueError):
+        return None
+    result = (payload.get("data") or {}).get("result") or []
+    if not result:
+        return None
+    try:
+        return float(result[0]["value"][1])
+    except (KeyError, IndexError, ValueError):
+        return None
+
+
+def vllm_metrics(summary):
+    try:
+        start = datetime.fromisoformat(str(summary.get("started_at")))
+        end = datetime.fromisoformat(str(summary.get("finished_at")))
+    except ValueError:
+        return {}
+    window = max(60, int((end - start).total_seconds()))
+    pods = []
+    for overlay in summary.get("overlays") or []:
+        for entry in overlay.get("serving_pods") or []:
+            name = str(entry).split(":", 1)[0]
+            if name:
+                pods.append(name)
+    matcher = f'{{pod=~"{"|".join(pods)}"}}' if pods else ""
+    at = end.timestamp()
+    return {
+        "window_seconds": window,
+        "preemptions": prometheus_value(
+            f"sum(increase(vllm:num_preemptions_total{matcher}[{window}s]))", at
+        ),
+        "kv_cache_max": prometheus_value(
+            f"max_over_time(vllm:kv_cache_usage_perc{matcher}[{window}s])", at
+        ),
+        "waiting_avg": prometheus_value(
+            f"avg_over_time(vllm:num_requests_waiting{matcher}[{window}s])", at
+        ),
+    }
+
+
 def write_summary(namespace, config, campaign_id, gpus):
     data = fetch_pvc_bytes(
         namespace,
@@ -430,6 +479,7 @@ def write_summary(namespace, config, campaign_id, gpus):
         summary_evals(summary),
         str(summary.get("status", "")),
         campaign_gpu_hours(summary, gpus),
+        vllm_metrics(summary),
     )
 
 
@@ -449,7 +499,7 @@ def report():
     )
     if page:
         (WORKSPACE / "report.html").write_bytes(page)
-        summary_path, measurements, evals, status, gpu_hours = write_summary(
+        summary_path, measurements, evals, status, gpu_hours, vllm = write_summary(
             namespace, config, campaign_id, gpus
         )
         print(
@@ -461,6 +511,7 @@ def report():
                     "measurements": measurements,
                     "evals": evals,
                     "gpu_hours": gpu_hours,
+                    "vllm": vllm,
                     "status": status,
                     "bytes": len(page),
                 }
@@ -547,7 +598,7 @@ def report():
     if not page:
         raise RuntimeError(f"campaign {campaign_id} produced no report")
     (WORKSPACE / "report.html").write_bytes(page)
-    summary_path, measurements, evals, status, gpu_hours = write_summary(
+    summary_path, measurements, evals, status, gpu_hours, vllm = write_summary(
         namespace, config, campaign_id, gpus
     )
     delete(f"/apis/batch/v1/namespaces/{namespace}/jobs/{name}")
@@ -560,6 +611,7 @@ def report():
                 "measurements": measurements,
                 "evals": evals,
                 "gpu_hours": gpu_hours,
+                "vllm": vllm,
                 "status": status,
                 "bytes": len(page),
             }

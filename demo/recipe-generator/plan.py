@@ -33,6 +33,7 @@ def initial_state(name, config):
         "explored": [],
         "trials": {},
         "screens": {},
+        "validated": {},
         "noise": {},
         "history": [],
         "gpu_hours": 0.0,
@@ -66,7 +67,54 @@ def experiment_string(config, proposal):
     if payload["sc"]:
         payload["sd"] = int(screen.get("duration_seconds", 5))
         payload["sm"] = int(screen.get("warmup_seconds", 5))
+    if proposal.get("mode") == "validate":
+        payload["ev"] = True
     return json.dumps(payload)
+
+
+def validation_proposals(config, state, islands):
+    tasks = (config.get("eval") or {}).get("tasks") or []
+    if not tasks:
+        return []
+    validated = state.get("validated") or {}
+    by_name = {island["name"]: island for island in islands}
+    workloads = {
+        workload["name"]: workload for workload in (config.get("workloads") or [])
+    }
+    proposals = []
+    seen = set()
+    slot_use = {}
+    for point in state["frontier"].values():
+        island = by_name.get(point.get("island"))
+        workload = workloads.get(point.get("workload"))
+        if island is None or workload is None:
+            continue
+        key = candidate_key(island["name"], workload["name"], point.get("tuning") or {})
+        if key in validated or key in seen:
+            continue
+        seen.add(key)
+        slots = island.get("slots") or [0]
+        index = slot_use.get(island["name"], 0)
+        if index >= len(slots):
+            continue
+        slot_use[island["name"]] = index + 1
+        proposal = {
+            "island": island["name"],
+            "workload": workload["name"],
+            "tuning": point.get("tuning") or {},
+            "gpus": int(island.get("gpus", 1)),
+            "slot": slots[index],
+            "baseline": False,
+            "axis": None,
+            "value": None,
+            "mode": "validate",
+            "w": workload_payload(workload),
+        }
+        proposal["instance"] = experiment_string(config, proposal)
+        proposals.append(proposal)
+        if len(proposals) >= 2:
+            break
+    return proposals
 
 
 def plan(config, state):
@@ -74,13 +122,13 @@ def plan(config, state):
     if pending:
         started = float(state.get("pending_at") or time.time())
         if time.time() - started < PENDING_TTL:
-            return [], "a round is already in flight", False
+            return [], [], "a round is already in flight"
         state["pending"] = []
     stop = config.get("stop") or {}
     if state["iterations"] >= int(stop.get("max_iterations", 10)):
-        return [], f"iteration cap {stop.get('max_iterations', 10)} reached", False
+        return [], [], f"iteration cap {stop.get('max_iterations', 10)} reached"
     if state["gpu_hours"] >= float(stop.get("gpu_hours_budget", 100.0)):
-        return [], f"gpu-hour budget {stop.get('gpu_hours_budget', 100.0)} reached", False
+        return [], [], f"gpu-hour budget {stop.get('gpu_hours_budget', 100.0)} reached"
 
     islands = [island for island in config.get("islands") or [] if island.get("slots")]
     workloads = config.get("workloads") or []
@@ -137,7 +185,7 @@ def plan(config, state):
                 if not add(island, workload, tuning, baseline=True, mode="sweep"):
                     break
     if proposals:
-        return _finish(config, state, proposals, "", False)
+        return _finish(config, state, proposals, "")
 
     for island in islands:
         for workload in workloads:
@@ -174,16 +222,22 @@ def plan(config, state):
             break
 
     if not proposals:
-        return [], "every axis value has been tried", False
-    return _finish(config, state, proposals, "", False)
+        validations = validation_proposals(config, state, islands)
+        if validations:
+            state["pending"] = validations
+            state["pending_at"] = time.time()
+            write_state(config["name"], state)
+            return [], [proposal["instance"] for proposal in validations], ""
+        return [], [], "every axis value has been tried"
+    return _finish(config, state, proposals, "")
 
 
-def _finish(config, state, proposals, reason, stop):
+def _finish(config, state, proposals, reason):
     state["pending"] = proposals
     state["pending_at"] = time.time()
     write_state(config["name"], state)
     experiments = [proposal["instance"] for proposal in proposals]
-    return experiments, reason, stop
+    return experiments, [], reason
 
 
 def main():
@@ -196,14 +250,16 @@ def main():
     if state is None:
         state = initial_state(name, config)
         state["config"] = config
-    experiments, reason, _ = plan(config, state)
-    busy = not experiments and bool(state.get("pending"))
-    stop = not experiments and not busy
+    experiments, validations, reason = plan(config, state)
+    busy = not experiments and not validations and bool(state.get("pending"))
+    stop = not experiments and not validations and not busy
     print(
         json.dumps(
             {
                 "generation": name,
                 "experiments": experiments,
+                "validations": validations,
+                "validate": bool(validations),
                 "autofixes": [],
                 "diagnoses": [],
                 "fix": False,

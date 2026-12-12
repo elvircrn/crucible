@@ -101,6 +101,7 @@ report = command(
         "measurements": "list",
         "evals": "list",
         "gpu_hours": "number",
+        "vllm": "object",
         "status": "string",
         "bytes": "integer",
     },

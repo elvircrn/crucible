@@ -14,6 +14,10 @@
       "p99_tpot_ms": 100
     }
   ],
+  "eval": {
+    "tasks": ["gsm8k"],
+    "min_accuracy": 0.5
+  },
   "islands": [
     {
       "name": "colocated",

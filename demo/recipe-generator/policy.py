@@ -60,6 +60,19 @@ def telemetry_ok(measurements):
     return True
 
 
+def vllm_ok(metrics):
+    if not isinstance(metrics, dict):
+        return True
+    preemptions = metrics.get("preemptions")
+    if isinstance(preemptions, (int, float)) and not isinstance(preemptions, bool):
+        if preemptions > 0:
+            return False
+    cache = metrics.get("kv_cache_max")
+    if isinstance(cache, (int, float)) and not isinstance(cache, bool) and cache > 0.995:
+        return False
+    return True
+
+
 def score(measurements, tuning, slo, *, gpus, gpu_cost, eligible=True, noise=None, reference=None):
     throughput = goodput(measurements, slo)
     gpu_dollars = max(gpus, 1) * max(gpu_cost, 0.0)

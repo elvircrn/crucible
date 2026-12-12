@@ -16,6 +16,11 @@ params = {
         "default": "",
         "doc": "the schedule id to disable once the search stops",
     },
+    "eval_recipe": {
+        "type": "string",
+        "default": "campaign/examples/campaign.nvl72-pr-rack3-eval.json",
+        "doc": "the campaign recipe that validates a frontier point with evals",
+    },
 }
 
 plan = command(
@@ -24,6 +29,8 @@ plan = command(
     emits = {
         "generation": "string",
         "experiments": "list",
+        "validations": "list",
+        "validate": "boolean",
         "autofixes": "list",
         "diagnoses": "list",
         "fix": "boolean",
@@ -33,6 +40,16 @@ plan = command(
         "note": "string",
     },
     timeout = "5m",
+)
+
+validate = call(
+    name = "validate",
+    target = playbook("campaign-runner"),
+    params = {"config": param("eval_recipe"), "experiment": item()},
+    over = each(plan.validations, max = 2),
+    when = plan.validate,
+    required = False,
+    budget = budget(wall_clock = "2h"),
 )
 
 experiment = call(
@@ -68,11 +85,11 @@ diagnosis = call(
 score = command(
     name = "score",
     run = "python3 score.py",
-    depends_on = [plan, experiment, autofix, diagnosis],
+    depends_on = [plan, experiment, validate, autofix, diagnosis],
     join = "passed",
     emits = {"frontier": "list", "stop": "boolean", "note": "string", "round": "integer"},
     emits_files = ["recipe.json"],
     timeout = "20m",
 )
 
-workflow(type = "playbook", tasks = [plan, experiment, autofix, diagnosis, score], result = score)
+workflow(type = "playbook", tasks = [plan, experiment, validate, autofix, diagnosis, score], result = score)
