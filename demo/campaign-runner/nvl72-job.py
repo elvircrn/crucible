@@ -13,6 +13,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -350,7 +351,7 @@ def watch():
 
 
 def fetch_pvc_bytes(namespace, config, name, path, timeout):
-    delete(f"/api/v1/namespaces/{namespace}/pods/{name}")
+    name = f"{name[:50].rstrip('.-')}-{uuid.uuid4().hex[:12]}"
     pod = {
         "apiVersion": "v1",
         "kind": "Pod",
@@ -374,14 +375,18 @@ def fetch_pvc_bytes(namespace, config, name, path, timeout):
         },
     }
     create(f"/api/v1/namespaces/{namespace}/pods", pod)
+    pod_path = f"/api/v1/namespaces/{namespace}/pods/{name}"
     try:
-        wait_pod(namespace, name, timeout)
-    except RuntimeError:
-        delete(f"/api/v1/namespaces/{namespace}/pods/{name}")
-        return None
-    _, data = api("GET", f"/api/v1/namespaces/{namespace}/pods/{name}/log")
-    delete(f"/api/v1/namespaces/{namespace}/pods/{name}")
-    return data
+        try:
+            wait_pod(namespace, name, timeout)
+        except RuntimeError:
+            return None
+        code, data = api("GET", f"{pod_path}/log")
+        if code != 200:
+            raise RuntimeError(f"reading {path} from pod {namespace}/{name} failed: HTTP {code}")
+        return data
+    finally:
+        delete(pod_path)
 
 
 def summary_measurements(summary):

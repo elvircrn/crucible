@@ -31,19 +31,24 @@ class CampaignFailureTests(unittest.TestCase):
             kubernetes_job = {"status": {"conditions": [{"type": "Failed", "status": "True",
                                                          "message": "Job has reached the specified backoff limit"}]}}
 
+            readers = []
+
             def respond(request, **kwargs):
                 path = urlsplit(request.full_url).path
                 if path.endswith("/jobs/campaign-trial"):
                     data = json.dumps(kubernetes_job).encode()
-                elif request.method in {"POST", "DELETE"}:
+                elif request.method == "POST":
+                    readers.append(json.loads(request.data)["metadata"]["name"])
                     data = b"{}"
-                elif path.endswith("/campaign-fetch-trial"):
+                elif request.method == "DELETE":
+                    data = b"{}"
+                elif "/pods/campaign-fetch-trial-" in path and not path.endswith("/log"):
                     data = b'{"status":{"phase":"Failed"}}'
-                elif path.endswith("/campaign-fetch-trial/log"):
+                elif "/pods/campaign-fetch-trial-" in path and path.endswith("/log"):
                     data = b"file not found"
-                elif path.endswith("/campaign-summary-trial"):
+                elif "/pods/campaign-summary-trial-" in path and not path.endswith("/log"):
                     data = b'{"status":{"phase":"Succeeded"}}'
-                elif path.endswith("/campaign-summary-trial/log"):
+                elif "/pods/campaign-summary-trial-" in path and path.endswith("/log"):
                     data = json.dumps(summary).encode()
                 else:
                     self.fail(f"unexpected Kubernetes request {request.method} {path}")
@@ -68,6 +73,11 @@ class CampaignFailureTests(unittest.TestCase):
                 self.assertEqual(result["gpu_hours"], 0.5)
                 self.assertEqual(json.loads(Path(result["summary_path"]).read_text()), summary)
                 self.assertTrue(Path(result["report_path"]).is_file())
+                again = job.fetch_pvc_bytes("vllm", fixture["config"], "campaign-summary-trial",
+                                            "/workload/campaigns/trial/summary.json", 1)
+                self.assertEqual(json.loads(again), summary)
+                self.assertEqual(len(readers), 3)
+                self.assertEqual(len(set(readers)), 3)
                 error = HTTPError("url", 403, "", {}, io.BytesIO())
                 with error, patch("urllib.request.urlopen", side_effect=error):
                     with self.assertRaisesRegex(RuntimeError, "reading job vllm/campaign-trial failed: HTTP 403"):
