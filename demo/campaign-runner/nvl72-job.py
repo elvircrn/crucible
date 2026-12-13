@@ -130,6 +130,10 @@ def create(kind_path, obj, reuse=False):
         )
 
 
+class JobFailed(RuntimeError):
+    pass
+
+
 def wait_job(namespace, name, timeout):
     deadline = time.monotonic() + timeout
     path = f"/apis/batch/v1/namespaces/{namespace}/jobs/{name}"
@@ -144,7 +148,7 @@ def wait_job(namespace, name, timeout):
         for condition in status.get("conditions") or []:
             if condition.get("type") in ("Complete", "Failed") and condition.get("status") == "True":
                 if condition["type"] == "Failed":
-                    raise RuntimeError(
+                    raise JobFailed(
                         f"job {namespace}/{name} failed: {condition.get('message', '')}"
                     )
                 return
@@ -332,12 +336,17 @@ def submit():
 
 def watch():
     state = read_state()
-    wait_job(
-        state["namespace"],
-        state["job"],
-        float(param("timeout_seconds", "14400")),
-    )
-    print(json.dumps({"campaign_id": state["campaign_id"], "status": "completed"}))
+    try:
+        wait_job(
+            state["namespace"],
+            state["job"],
+            float(param("timeout_seconds", "14400")),
+        )
+        status = "completed"
+    except JobFailed as error:
+        print(str(error), file=sys.stderr)
+        status = "failed"
+    print(json.dumps({"campaign_id": state["campaign_id"], "status": status}))
 
 
 def fetch_pvc_bytes(namespace, config, name, path, timeout):
@@ -473,7 +482,9 @@ def vllm_metrics(summary):
             name = str(entry).split(":", 1)[0]
             if name:
                 pods.append(name)
-    matcher = f'{{pod=~"{"|".join(pods)}"}}' if pods else ""
+    if not pods:
+        return {}
+    matcher = f'{{pod=~"{"|".join(pods)}"}}'
     at = end.timestamp()
     return {
         "window_seconds": window,
@@ -525,6 +536,12 @@ def report():
         f"/workload/campaigns/{campaign_id}/index.html",
         180,
     )
+    failed = producer_output("watch", "status") == "failed"
+    if failed and not page:
+        page = (
+            b'<!doctype html><title>Campaign failed</title><p>The campaign Job failed. '
+            b'See <a href="summary.json">summary.json</a> for details.</p>'
+        )
     if page:
         (WORKSPACE / "report.html").write_bytes(page)
         summary_path, measurements, evals, status, gpu_hours, vllm = write_summary(
@@ -540,7 +557,7 @@ def report():
                     "evals": evals,
                     "gpu_hours": gpu_hours,
                     "vllm": vllm,
-                    "status": status,
+                    "status": "failed" if failed else status,
                     "bytes": len(page),
                 }
             )

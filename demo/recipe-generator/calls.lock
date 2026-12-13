@@ -116,7 +116,7 @@
       "pin": {
         "kind": "revision",
         "playbook": "campaign-runner",
-        "digest": "tree1:3090062ed89eb1e9786b5724a0faf6f01ed210d9824db0d3e1968ed365865e47"
+        "digest": "tree1:dba670fbf98d9a24b1f40bdd2ebe00cf44eaf432310661eb5a78dbef241ca008"
       },
       "interface": {
         "params": {
@@ -310,7 +310,7 @@
       "pin": {
         "kind": "revision",
         "playbook": "campaign-runner",
-        "digest": "tree1:3090062ed89eb1e9786b5724a0faf6f01ed210d9824db0d3e1968ed365865e47"
+        "digest": "tree1:dba670fbf98d9a24b1f40bdd2ebe00cf44eaf432310661eb5a78dbef241ca008"
       },
       "interface": {
         "params": {
