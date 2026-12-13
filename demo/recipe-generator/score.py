@@ -15,6 +15,8 @@ from policy import (
     score,
     should_stop,
     telemetry_ok,
+    update_frontier,
+    validated,
     vllm_ok,
 )
 from state import read_state, write_state
@@ -99,10 +101,7 @@ def write_recipe(name, config, state):
                 "goodput": point["goodput"],
                 "clears_noise": point["clears_noise"],
                 "serve_args": serve_args(point["tuning"]),
-                "validated": candidate_key(
-                    point["island"], point["workload"], point["tuning"]
-                )
-                in (state.get("validated") or {}),
+                "validated": validated(point, state, config),
             }
             for point in state["frontier"].values()
         ],
@@ -154,6 +153,7 @@ def ingest(state, config, pending, outputs, results):
     state.setdefault("trials", {})
     state.setdefault("screens", {})
 
+    candidates = []
     for index, proposal in enumerate(pending):
         instance = proposal.get("instance") or ""
         if outputs is not None:
@@ -201,29 +201,28 @@ def ingest(state, config, pending, outputs, results):
             points.append(point)
             per_slo[slo["name"]] = point
             if proposal.get("baseline") and eligible:
-                state["baseline"].setdefault(key, []).append(point["objective"])
-                frontier_key = f"{slo['name']}|{island}|{workload}"
-                current = state["frontier"].get(frontier_key)
-                if point["objective"] > 0 and (
-                    current is None or point["objective"] > current["objective"]
-                ):
-                    state["frontier"][frontier_key] = {
+                values = state["baseline"].setdefault(key, [])
+                values.append(point["objective"])
+                if len(values) == noise_samples and min(values) > 0:
+                    mean_objective = statistics.fmean(values)
+                    candidates.append({
                         "slo": slo["name"],
                         "island": island,
                         "workload": workload,
-                        "objective": point["objective"],
+                        "objective": mean_objective,
                         "tuning": tuning,
                         "flags": point["flags"],
-                        "goodput": point["goodput"],
-                        "clears_noise": point["clears_noise"],
-                    }
+                        "goodput": mean_objective * point["goodput"] / point["objective"],
+                        "clears_noise": False,
+                    })
         candidate = candidate_key(island, workload, tuning)
         if mode == "validate":
             if status == "completed":
                 state.setdefault("validated", {})[candidate] = {
                     "evals": evals,
                     "status": status,
-                    "eligible": eligible and eval_passes(evals, config),
+                    "eligible": eligible,
+                    "passing_slos": [p["slo"] for p in points if p["objective"] > 0],
                 }
         elif mode == "screen":
             if eligible:
@@ -283,12 +282,14 @@ def ingest(state, config, pending, outputs, results):
     for key, values in state["baseline"].items():
         if len(values) >= noise_samples:
             state["noise"][key] = noise_floor(values)
-    decide_trials(state, slos, confirm_trials)
+    candidates.extend(decide_trials(state, slos, confirm_trials))
+    update_frontier(state, config, candidates)
     state["experiments"] = state["experiments"][-MAX_EXPERIMENTS:]
     state["pending"] = []
 
 
 def decide_trials(state, slos, confirm_trials):
+    candidates = []
     for key, trial in list(state["trials"].items()):
         if key in state["explored"]:
             continue
@@ -318,24 +319,23 @@ def decide_trials(state, slos, confirm_trials):
             mean = statistics.fmean(values)
             if not clears_noise(mean, reference, noise):
                 continue
-            frontier_key = f"{name}|{trial['island']}|{trial['workload']}"
-            current = state["frontier"].get(frontier_key)
-            if current is None or mean > current["objective"]:
-                goodput = statistics.fmean(
-                    float(run["goodput"][name])
-                    for run in eligible
-                    if name in (run.get("goodput") or {})
-                )
-                state["frontier"][frontier_key] = {
-                    "slo": name,
-                    "island": trial["island"],
-                    "workload": trial["workload"],
-                    "objective": mean,
-                    "tuning": trial["tuning"],
-                    "flags": len(trial["tuning"]),
-                    "goodput": goodput,
-                    "clears_noise": True,
-                }
+            if min(values) <= 0:
+                continue
+            rates = [run["goodput"][name] for run in eligible if name in (run.get("goodput") or {})]
+            if len(rates) != len(values):
+                decided = False
+                continue
+            goodput = statistics.fmean(rates)
+            candidates.append({
+                "slo": name,
+                "island": trial["island"],
+                "workload": trial["workload"],
+                "objective": mean,
+                "tuning": trial["tuning"],
+                "flags": len(trial["tuning"]),
+                "goodput": goodput,
+                "clears_noise": True,
+            })
         if decided:
             state["explored"].append(key)
             axis = trial.get("axis")
@@ -345,6 +345,7 @@ def decide_trials(state, slos, confirm_trials):
                 )
                 if axis_key not in state["explored"]:
                     state["explored"].append(axis_key)
+    return candidates
 
 
 def main():
@@ -352,9 +353,10 @@ def main():
     params = doc.get("params") or {}
     config = load_generation(str(params.get("generation", "generation.example.json")))
     name = config["name"]
-    state = read_state(name)
+    state, version = read_state(name)
     if state is None:
         sys.exit(f"no generation state for {name}; run the plan first")
+    update_frontier(state, config)
     plan = doc.get("plan") or {}
     if (
         not plan.get("more", True)
@@ -373,8 +375,11 @@ def main():
             )
         )
         return
+    if not plan.get("round_id") or plan["round_id"] != state.get("round_id"):
+        sys.exit(f"refusing to score a superseded round for {name}")
     outputs = instance_outputs(doc)
-    results = [] if outputs is not None else results_from_document(doc.get("experiment"))
+    child = "validate" if plan.get("validate") else "experiment"
+    results = [] if outputs is not None else results_from_document(doc.get(child))
     pending = state.get("pending") or []
     ingest(state, config, pending, outputs, results)
     if pending:
@@ -390,16 +395,10 @@ def main():
         proposal.get("mode") == "sweep" and not proposal.get("baseline")
         for proposal in pending
     )
-    eval_tasks = (config.get("eval") or {}).get("tasks") or []
-    unvalidated = bool(eval_tasks) and any(
-        candidate_key(point["island"], point["workload"], point["tuning"])
-        not in (state.get("validated") or {})
-        for point in state["frontier"].values()
-    )
-    if unvalidated:
-        stop, reason = False, "awaiting eval validation"
-    elif plan.get("stop"):
+    if plan.get("stop"):
         stop, reason = True, plan.get("note") or "search exhausted"
+    elif state["awaiting_eval"]:
+        stop, reason = False, "awaiting eval validation"
     elif not tested:
         stop, reason = False, ""
     else:
@@ -409,7 +408,8 @@ def main():
             iterations=state["iterations"],
             policy=config.get("stop") or {},
         )
-    write_state(name, state)
+    state["round_id"] = None
+    write_state(name, state, version)
     write_recipe(name, config, state)
     frontier = list(state["frontier"].values())
     print(

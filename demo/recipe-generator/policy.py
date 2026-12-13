@@ -42,12 +42,55 @@ def eval_passes(evals, config):
     if not tasks:
         return True
     minimum = float(gate.get("min_accuracy", 0.0))
-    seen = {row.get("task"): row for row in evals or []}
+    if not 0 <= minimum <= 1:
+        raise ValueError(f"eval.min_accuracy must be between 0 and 1, got {minimum}")
     for task in tasks:
-        row = seen.get(task)
-        if row is None or float(row.get("accuracy") or 0.0) < minimum:
+        rows = [row for row in evals or [] if isinstance(row, dict) and row.get("task") == task]
+        if not rows:
             return False
+        for row in rows:
+            accuracy = row.get("accuracy")
+            if type(accuracy) not in (float, int) or not minimum <= accuracy <= 1:
+                return False
+            samples = row.get("samples")
+            if samples is not None and (type(samples) is not int or samples <= 0):
+                return False
     return True
+
+
+def validated(point, state, config):
+    key = candidate_key(point["island"], point["workload"], point["tuning"])
+    record = (state.get("validated") or {}).get(key) or {}
+    return (
+        bool((config.get("eval") or {}).get("tasks"))
+        and record.get("status") == "completed"
+        and record.get("eligible") is True
+        and ("passing_slos" not in record or point["slo"] in record["passing_slos"])
+        and eval_passes(record.get("evals"), config)
+    )
+
+
+def update_frontier(state, config, new_points=()):
+    needs_eval = bool((config.get("eval") or {}).get("tasks"))
+    frontier = {}
+    awaiting = {}
+    points = [*state["frontier"].values(), *state.get("awaiting_eval", []), *new_points]
+    for point in points:
+        slot = f"{point['slo']}|{point['island']}|{point['workload']}"
+        destination, key = frontier, slot
+        if needs_eval and not validated(point, state, config):
+            candidate = candidate_key(point["island"], point["workload"], point["tuning"])
+            if candidate in state.get("validated", {}):
+                continue
+            destination, key = awaiting, (slot, candidate)
+        previous = destination.get(key)
+        if previous is None or point["objective"] > previous["objective"]:
+            destination[key] = point
+    state["frontier"] = frontier
+    state["awaiting_eval"] = [
+        point for (slot, _), point in awaiting.items()
+        if slot not in frontier or point["objective"] > frontier[slot]["objective"]
+    ]
 
 
 def telemetry_ok(measurements):
@@ -109,13 +152,10 @@ def noise_floor(values):
 
 
 def clears_noise(candidate, reference, noise, sigmas=NOISE_SIGMAS):
-    if reference <= 0 or candidate <= reference:
-        return False
-    gain_pct = (candidate - reference) / reference * 100.0
-    floor_pct = 0.0
-    if noise is not None and noise.get("samples", 0) > 1:
-        floor_pct = sigmas * noise["stdev"] / reference * 100.0
-    return gain_pct > max(1.5, floor_pct)
+    margin = max(0.0, 0.015 * reference)
+    if noise and noise.get("samples", 0) > 1:
+        margin = max(margin, sigmas * noise["stdev"])
+    return candidate - reference > margin
 
 
 def should_stop(history, *, gpu_hours, iterations, policy):

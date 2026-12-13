@@ -684,15 +684,19 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
                      "expected_pods; dimensions and model_label_key are optional")
         else:
             required = {"name", "path", "model_label", "pod_selector", "expected_pods"}
-            optional = {"build", "dimensions", "vllm_cli_args", "vllm_env", "lws_groups", "model_label_key"}
+            optional = {"build", "dimensions", "vllm_cli_args", "vllm_env", "lws_groups", "model_label_key", "manifest_yaml"}
             shape = ("each overlay needs name, path, model_label, pod_selector, expected_pods; "
-                     "build/dimensions/vllm_cli_args/vllm_env/lws_groups/model_label_key are optional")
+                     "build/dimensions/vllm_cli_args/vllm_env/lws_groups/model_label_key/manifest_yaml are optional")
         if not isinstance(overlay, dict) or not required.issubset(overlay) or set(overlay) - required - optional:
             raise ValueError(shape)
         name = required_name(overlay["name"], "overlay.name")
         if name in seen:
             raise ValueError(f"duplicate overlay: {name}")
         seen.add(name)
+        if "manifest_yaml" in overlay:
+            if not isinstance(overlay["manifest_yaml"], str):
+                raise ValueError(f"overlay {name}.manifest_yaml must contain YAML text")
+            validate_manifest(overlay["manifest_yaml"], config["namespace"])
         if "path" in overlay:
             path = overlay["path"]
             if not isinstance(path, str) or not path or Path(path).is_absolute() or ".." in Path(path).parts:
@@ -4540,6 +4544,8 @@ def render_router(source_root: Path, config: dict[str, Any]) -> str:
 
 
 def render_overlay(overlay_root: Path, overlay: dict[str, Any]) -> str:
+    if "manifest_yaml" in overlay:
+        return overlay["manifest_yaml"]
     path = (overlay_root / overlay["path"]).resolve(strict=True)
     if not path.is_relative_to(overlay_root) or not path.is_dir():
         raise ValueError(f"overlay {overlay['name']} escapes overlay_root or is not a directory")

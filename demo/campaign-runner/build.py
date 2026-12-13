@@ -172,7 +172,7 @@ def main():
         capture_output=True, text=True, check=True,
     ).stdout.strip()
     cached = read_artifact()
-    if cached.get("ref") == ref and cached.get("head") == head and cached.get("url"):
+    if cached.get("head") == head and (ref == head or cached.get("ref") == ref) and cached.get("url"):
         print(
             json.dumps(
                 {

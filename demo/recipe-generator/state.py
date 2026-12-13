@@ -46,15 +46,14 @@ def read_state(generation):
     path = f"/api/v1/namespaces/{namespace}/configmaps/{configmap_name(generation)}"
     code, body = _api("GET", path)
     if code == 404:
-        return None
+        return None, None
     if code != 200:
         raise RuntimeError(f"reading recipe generation state failed: HTTP {code}")
-    data = json.loads(body).get("data") or {}
-    raw = data.get("state")
-    return json.loads(raw) if raw else None
+    configmap = json.loads(body)
+    return json.loads(configmap["data"]["state"]), configmap["metadata"]["resourceVersion"]
 
 
-def write_state(generation, state):
+def write_state(generation, state, version):
     namespace = _namespace()
     name = configmap_name(generation)
     path = f"/api/v1/namespaces/{namespace}/configmaps/{name}"
@@ -64,13 +63,12 @@ def write_state(generation, state):
         "metadata": {"name": name, "namespace": namespace},
         "data": {"state": json.dumps(state, sort_keys=True)},
     }
-    code, existing = _api("GET", path)
-    if code == 200:
-        body["metadata"]["resourceVersion"] = json.loads(existing)["metadata"]["resourceVersion"]
-        code, _ = _api("PUT", path, body)
-    elif code == 404:
+    if version is None:
         code, _ = _api("POST", f"/api/v1/namespaces/{namespace}/configmaps", body)
     else:
-        raise RuntimeError(f"reading recipe generation state failed: HTTP {code}")
+        body["metadata"]["resourceVersion"] = version
+        code, _ = _api("PUT", path, body)
+    if code == 409:
+        raise RuntimeError(f"generation {generation} changed before the round could be saved")
     if code not in (200, 201):
         raise RuntimeError(f"writing recipe generation state failed: HTTP {code}")

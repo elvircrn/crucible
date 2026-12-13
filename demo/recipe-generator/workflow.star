@@ -28,6 +28,7 @@ plan = command(
     run = "python3 plan.py",
     emits = {
         "generation": "string",
+        "round_id": "string",
         "experiments": "list",
         "validations": "list",
         "validate": "boolean",

@@ -193,15 +193,28 @@ def write_state(state):
     STATE.write_text(json.dumps(state, indent=2) + "\n")
 
 
-def recipe_config(recipe=None):
-    recipe = recipe or param("config", "campaign/examples/campaign.nvl72-smoke.json")
-    decode_fonts()
-    return campaign.load_config(WORKSPACE / recipe)
+def load_recipe(reference):
+    if not reference.startswith("configmap:"):
+        return campaign.load_config(WORKSPACE / reference)
+    name = campaign.required_name(reference.removeprefix("configmap:"), "recipe ConfigMap")
+    namespace = (SA_DIR / "namespace").read_text().strip()
+    code, data = api("GET", f"/api/v1/namespaces/{namespace}/configmaps/{name}")
+    if code != 200:
+        raise RuntimeError(f"reading recipe ConfigMap {namespace}/{name} failed: HTTP {code}")
+    cm = json.loads(data)
+    if cm.get("immutable") is not True:
+        raise ValueError(f"recipe ConfigMap {namespace}/{name} must be immutable")
+    raw = (cm.get("data") or {}).get("campaign.json")
+    if not isinstance(raw, str):
+        raise ValueError(f"recipe ConfigMap {namespace}/{name} needs campaign.json")
+    return campaign.validate_config(json.loads(raw))
 
 
-def submit():
-    exp = experiment()
-    config = recipe_config(exp.get("rc"))
+def campaign_config(exp):
+    recipe = param("config", "campaign/examples/campaign.nvl72-smoke.json")
+    config = load_recipe(exp.get("rc") or recipe)
+    if exp.get("ev") and exp.get("rc"):
+        config["benchmarks"] = load_recipe(recipe)["benchmarks"]
     overrides = exp.get("campaign") or {}
     if not isinstance(overrides, dict):
         raise RuntimeError("experiment.campaign must be a JSON object")
@@ -252,6 +265,13 @@ def submit():
         role_args = dict(overlay.get("vllm_cli_args") or {})
         role_args[role] = [*(role_args.get(role) or []), *cli_args(tuning)]
         overlay["vllm_cli_args"] = role_args
+    return config
+
+
+def submit():
+    exp = experiment()
+    decode_fonts()
+    config = campaign_config(exp)
     sha = producer_output("build", "vllm_sha")
     digest = producer_output("build", "artifact_digest")
     if sha or digest:
@@ -628,7 +648,8 @@ def report():
 
 
 def check():
-    config = recipe_config()
+    decode_fonts()
+    config = campaign_config(experiment())
     config = campaign.validate_config(
         {**config, "id": f"{config['id']}-{time.strftime('%Y%m%d-%H%M%S')}"}
     )
