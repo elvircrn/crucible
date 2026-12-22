@@ -295,6 +295,11 @@ fn record_git_memory(paths: &Paths) -> Result<()> {
         crate::plan::rerun::write_git_memory(&paths.state, &start, &[], &fetched)?;
     }
     let blocks = crate::plan::rerun::read_block_staging(&paths.state)?;
+    tracing::info!(
+        worktrees = ?blocks.keys().map(String::as_str).collect::<Vec<_>>(),
+        commits = ?blocks.values().map(|m| m.commits.len()).collect::<Vec<_>>(),
+        "folding block worktree git memory"
+    );
     crate::plan::rerun::write_block_memory(&paths.state, &blocks)?;
     Ok(())
 }

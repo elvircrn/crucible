@@ -374,6 +374,13 @@ impl WorkspaceState {
                 from_marker,
                 "resumed block worktree at checkpoint"
             );
+            tracing::info!(
+                block = %key,
+                sidecar_commits = crate::plan::git_memory::read_block_staging(&paths.state)
+                    .map(|staging| staging.get(&worktree_name(key)).map_or(0, |m| m.commits.len()))
+                    .unwrap_or(usize::MAX),
+                "block worktree git memory at resume"
+            );
             self.blocks.insert(key.to_owned(), slot);
             return Ok(root);
         }
@@ -599,6 +606,12 @@ pub fn rebuild_block_worktree(
         .map_err(|e| format!("replaying {name}'s remembered commits failed: {e:#}"))?;
     crate::plan::git_memory::seed_block_memory(state, name, memory)
         .map_err(|e| format!("re-recording {name}'s remembered git memory failed: {e}"))?;
+    tracing::info!(
+        worktree = %root.display(),
+        replayed_commits = memory.commits.len(),
+        checkpoint = %crucible_vcs::vcs::head_sha(&root).unwrap_or_default(),
+        "rebuilt block worktree from the parent's git memory"
+    );
     let checkpoint = crucible_vcs::vcs::head_sha(&root)
         .map_err(|e| format!("reading the rebuilt block worktree {name}'s head failed: {e:#}"))?;
     let tmp = marker.with_extension("checkpoint.tmp");
